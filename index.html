@@ -108,9 +108,17 @@
   .prog{height:8px;border-radius:4px;background:rgba(0,0,0,.4);overflow:hidden;margin-top:3px}
   .prog i{display:block;height:100%;background:linear-gradient(90deg,#ffd257,#ff9d3b)}
   .reward{flex:none;font-weight:900;color:#ffe27a;font-size:15px;white-space:nowrap}
-  #achPop{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 92px);transform:translate(-50%,-30px);opacity:0;pointer-events:none;background:linear-gradient(#5a3a10,#3a2408);border:3px solid #ffd257;border-radius:16px;padding:10px 18px;font-weight:900;font-size:17px;color:#fff;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 20px rgba(255,210,90,.5);transition:all .35s cubic-bezier(.2,1.4,.4,1);z-index:20}
+  #achPop{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 134px);transform:translate(-50%,-30px);opacity:0;pointer-events:none;background:linear-gradient(#5a3a10,#3a2408);border:3px solid #ffd257;border-radius:16px;padding:10px 18px;font-weight:900;font-size:17px;color:#fff;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.5),0 0 20px rgba(255,210,90,.5);transition:all .35s cubic-bezier(.2,1.4,.4,1);z-index:20}
   #achPop.show{opacity:1;transform:translate(-50%,0)}
   #achPop small{display:block;font-size:13px;color:#ffe27a}
+  #wind{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 96px);transform:translateX(-50%);pointer-events:none;background:rgba(20,40,70,.65);border:2px solid rgba(160,220,255,.6);border-radius:999px;padding:3px 14px;font-weight:900;font-size:16px;color:#e8f6ff;white-space:nowrap;text-shadow:0 2px 0 rgba(0,0,0,.4)}
+  #hud.hidden ~ #wind{display:none}
+  #wind b{color:#8fe0ff;letter-spacing:-2px;display:inline-block}
+  #wind.r b{animation:windR 1s ease-in-out infinite}
+  #wind.l b{animation:windL 1s ease-in-out infinite}
+  @keyframes windR{50%{transform:translateX(4px)}}
+  @keyframes windL{50%{transform:translateX(-4px)}}
+  .levels{max-height:118px;overflow-y:auto;padding:4px 2px 8px}
   #ver{position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom) + 4px);font-size:11px;opacity:.55;pointer-events:none}
 </style>
 <script type="importmap">
@@ -132,6 +140,7 @@
     <button id="pause" title="暫停">⏸</button>
   </div>
 </div>
+<div id="wind" class="hidden"></div>
 <div id="hint" class="hidden">拖曳移動準心，放開就開砲</div>
 <div id="toast"></div>
 <div id="reticle" class="hidden"><i></i></div>
@@ -149,7 +158,7 @@
     <button id="btnQuality" class="btn sub gray">畫質：中</button>
   </div>
   <div id="levels" class="levels"></div>
-  <div class="how">拖曳移動準心・放開就開砲<br>把敵方坦克打掉一半就贏，TNT 會連鎖爆炸！<br>打斷敵人的砲管，它就不能開砲了<br>過關拿金幣，去兵工廠買火箭彈、散彈！<br>每天一關每日挑戰，打贏多拿獎勵</div>
+  <div class="how">拖曳移動準心・放開就開砲<br>把敵方坦克打掉一半就贏，TNT 會連鎖爆炸！<br>打斷敵人的砲管，它就不能開砲了<br>過關拿金幣，去兵工廠買火箭彈、散彈！<br>有風的關卡砲彈會被吹偏，要往反方向瞄<br>每天一關每日挑戰，打贏多拿獎勵</div>
 </div>
 
 <div id="result" class="screen hidden">
@@ -185,6 +194,6 @@
 <div id="weapons" class="hidden"></div>
 <div id="ver"></div>
 
-<script type="module" src="game.js?v=4.0"></script>
+<script type="module" src="game.js?v=5.0"></script>
 </body>
 </html>

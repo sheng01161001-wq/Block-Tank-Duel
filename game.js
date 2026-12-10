@@ -1,9 +1,10 @@
 // 積木坦克對決 —— 方塊坦克砲擊遊戲（原創）
 import * as THREE from 'three';
 
-const VERSION = 'v4.0';
+const VERSION = 'v5.0';
 const S = 0.5;                 // 一個方塊的邊長（世界單位）
 const G = 18;                  // 重力
+let grav = G, wind = 0;        // 這一關的重力（月球比較小）、風（左右推砲彈，正數往右）
 const WATER_Y = -0.7;          // 河面高度
 const RIVER = [-16, -10];      // 河的 z 範圍
 const CLIFF_X = 20;            // 左右峽谷牆
@@ -92,6 +93,12 @@ const THEMES = {
     ground: ['#5b4b45', '#52423b', '#483933'], speck: '#7d3c22', path: ['#3b312d', '#342b27'],
     strata: ['#3a2e2a', '#4b3b34', '#2f2521', '#5b473d', '#41342e'], cap: ['#2a201c', '#7a3a1e'],
     bed: ['#ff6a1a', '#ff8a2a'], water: 0xff5a12, waterOp: 0.96, lava: true, far: 0x3c2c2a, tree: 'deadtree', rock: ['#3a2f2a', '#2e2622'] },
+  moon: { name: '月球', sky: ['#020208', '#0a0c1c', '#23263a'], fog: 0x15172a, exposure: 1.05,
+    hemi: [0xdfe6ff, 0x3a3c48, 1.0], sun: [0xffffff, 2.6],
+    ground: ['#a7a9ae', '#b3b5ba', '#9a9ca2'], speck: '#6e7076', path: ['#8e9096', '#878990'],
+    strata: ['#6f727a', '#82858c', '#5f6269', '#90939a', '#767980'], cap: ['#b9bbc0', '#9fa2a8'],
+    bed: ['#1c1d24', '#16171d'], water: 0x0a0b12, waterOp: 0.97, lava: false, far: 0x55585f, tree: 'crystal', rock: ['#7d8087', '#6c6f76'],
+    grav: 0.45, space: true },
 };
 let theme = THEMES.desert;
 
@@ -141,6 +148,12 @@ function buildTerrain(th) {
         const r = hash2(tx * 3, tz * 7);
         let col = path ? pick(th.path, r) : pick(th.ground, r);
         if (!path && r < 0.03) col = th.speck;
+        if (th.space && !path) {      // 月球表面的隕石坑
+          for (const [cx, cz, cr] of CRATERS) {
+            const d = Math.hypot(tx + 0.5 - cx, tz + 0.5 - cz);
+            if (d < cr) col = d > cr - 1.2 ? '#c4c6cb' : '#7c7e85';
+          }
+        }
         list.push([tx + 0.5, -1, tz + 0.5, 2, col]);
       }
     }
@@ -171,8 +184,23 @@ function buildTerrain(th) {
     b.position.set(x, h / 2 - 2, z);
     terrainGroup.add(b);
   }
+  if (th.space) {           // 星星和地球
+    const n = 700, pos = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const a = hash2(i, 11) * Math.PI * 2, e = 0.05 + hash2(i, 23) * 1.4, R = 300;
+      pos.set([Math.cos(a) * Math.cos(e) * R, Math.sin(e) * R - 20, Math.sin(a) * Math.cos(e) * R], i * 3);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    terrainGroup.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false })));
+    const earth = new THREE.Mesh(new THREE.SphereGeometry(16, 32, 16), new THREE.MeshBasicMaterial({ color: 0x3a7bd5, fog: false }));
+    earth.position.set(-70, 85, -230);
+    const land = new THREE.Mesh(new THREE.SphereGeometry(16.2, 16, 8, 0, 2, 0.6, 1.2), new THREE.MeshBasicMaterial({ color: 0x4fa34a, fog: false }));
+    earth.add(land);
+    terrainGroup.add(earth);
+  }
   scene.add(terrainGroup);
 }
+const CRATERS = [[-9, -12, 3.2], [8, -15, 2.4], [-12, -38, 3.6], [11, -42, 2.8], [6, 0, 2.2], [-6, -27, 1.8], [13, -26, 2]];
 function setTheme(key) {
   const th = THEMES[key] || THEMES.desert;
   if (th === theme && terrainGroup) return;
@@ -416,7 +444,15 @@ function deadTreeCells(h) {
   b.set(0, h, 0, '#ff9a3a');
   return b.list();
 }
-function treeCells(h) { return theme.tree === 'pine' ? pineCells(h) : theme.tree === 'deadtree' ? deadTreeCells(h) : cactusCells(h); }
+function crystalCells(h) {      // 月球的發光水晶
+  const b = new B(), H = Math.max(4, h - 2);
+  for (let y = 0; y < H; y++) { const w = y < H - 2 ? 1 : 0; b.box(-w, w, y, y, -w, w, y % 2 ? '#8f6cf0' : '#a98bff'); }
+  b.set(0, H, 0, '#e6dcff');
+  for (let y = 0; y < 3; y++) b.set(2, y, 1, '#7ad8ff').set(-2, y, -1, '#c6a6ff');
+  b.set(2, 3, 1, '#d6f4ff');
+  return b.list();
+}
+function treeCells(h) { return theme.tree === 'pine' ? pineCells(h) : theme.tree === 'deadtree' ? deadTreeCells(h) : theme.tree === 'crystal' ? crystalCells(h) : cactusCells(h); }
 function place(cells, wx, wz) {
   const ox = Math.round(wx / S), oz = Math.round(wz / S);
   return cells.map(c => [c[0] + ox, c[1], c[2] + oz, c[3], c[4]]);
@@ -484,12 +520,24 @@ const LEVELS = [
     { t: 'tnt', x: -4, z: -30 }, { t: 'tnt', x: 4, z: -30 }, { t: 'tnt', x: 12, z: -38 },
     { t: 'tower', x: -13, z: -30, h: 11 },
     { t: 'cactus', x: -12, z: -18 }, { t: 'cactus', x: 13, z: -22 }, { t: 'cactus', x: -14, z: -42 }, { t: 'cactus', x: 12, z: 2 }, { t: 'rock', x: -14, z: -4 } ] },
+  { name: '狂風峽谷', wind: 2.4, es: 1.1, ez: -36, reload: 6, spread: 6.5, par: 8, things: [
+    { t: 'sand', x: 0, z: -5, w: 6, team: 'player' },
+    { t: 'tower', x: -8, z: -26, h: 12 }, { t: 'wall', x: 4, z: -22, w: 4, h: 5 },
+    { t: 'tnt', x: -6, z: -34 }, { t: 'tnt', x: 7, z: -37 },
+    { t: 'mine', x: -3, z: -18 }, { t: 'mine', x: 3, z: -18 },
+    { t: 'cactus', x: -13, z: -22 }, { t: 'cactus', x: 14, z: -34 }, { t: 'cactus', x: -12, z: 2 }, { t: 'rock', x: 14, z: -8 } ] },
+  { name: '月球基地', theme: 'moon', foes: [{ k: 'tank', x: -6.5, z: -36, s: 1 }, { k: 'scout', x: 6.5, z: -33 }], reload: 6.4, spread: 6.5, par: 9, things: [
+    { t: 'sand', x: 0, z: -5, w: 6, team: 'player' },
+    { t: 'wall', x: -6, z: -23, w: 3, h: 6 }, { t: 'wall', x: 6, z: -21, w: 3, h: 5 },
+    { t: 'tower', x: 0, z: -42, h: 14 },
+    { t: 'tnt', x: -12.5, z: -36 }, { t: 'tnt', x: 0, z: -34 }, { t: 'tnt', x: 12.5, z: -40 },
+    { t: 'cactus', x: -14, z: -26 }, { t: 'cactus', x: 14, z: -44 }, { t: 'cactus', x: 13, z: 2 }, { t: 'cactus', x: -14, z: -8 }, { t: 'rock', x: 14, z: -14 } ] },
 ];
-const THEME_CYCLE = ['desert', 'snow', 'lava'];
+const THEME_CYCLE = ['desert', 'snow', 'lava', 'moon'];
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function getLevel(n) {
   if (n <= LEVELS.length) return LEVELS[n - 1];
-  return genLevel(mulberry(n * 977), n, n - LEVELS.length, THEME_CYCLE[n % 3], null);
+  return genLevel(mulberry(n * 977), n, n - LEVELS.length, THEME_CYCLE[n % THEME_CYCLE.length], null);
 }
 // 每日挑戰：用今天的日期當亂數種子，大家同一天玩到同一關
 const DAILY_BONUS = 150;
@@ -498,7 +546,7 @@ function dailyLevel() {
   let seed = 7;
   for (const ch of todayKey()) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) | 0;
   seed = Math.abs(seed);
-  const th = THEME_CYCLE[seed % 3];
+  const th = THEME_CYCLE[seed % THEME_CYCLE.length];
   return genLevel(mulberry(seed), 11 + (seed % 3), 6, th, '每日挑戰・' + THEMES[th].name);
 }
 // 自動產生關卡（無盡關、每日挑戰共用）
@@ -528,7 +576,8 @@ function genLevel(r, n, k, th, title) {
   const nm = Math.floor(r() * 6);
   for (let i = 0; i < nm; i++) things.push({ t: 'mine', x: -7.5 + i * 3 + R(-0.4, 0.4), z: R(-18, -17) });
   for (let i = 0; i < 4; i++) { let z = R(-44, 2); if (z > RIVER[0] - 3 && z < RIVER[1] + 3) z = RIVER[1] + 4; things.push({ t: r() < 0.6 ? 'cactus' : 'rock', x: (r() < 0.5 ? -1 : 1) * R(14, 16), z }); }
-  return { name: title || (boss ? '頭目關・' : '無盡戰場・') + THEMES[th].name, theme: th, foes, boss,
+  const w = th !== 'moon' && r() < 0.4 ? (r() < 0.5 ? -1 : 1) * R(0.8, Math.min(2.6, 1.2 + k * 0.1)) : 0;   // 月球沒有空氣，不會有風
+  return { name: title || (boss ? '頭目關・' : '無盡戰場・') + THEMES[th].name, theme: th, foes, boss, wind: Math.round(w * 10) / 10,
     reload: Math.max(3.2, 4.8 - k * 0.12) * (multi ? 1.3 : 1), spread: Math.max(3, 5 - k * 0.15), par: multi || boss ? 10 : 8, things };
 }
 
@@ -560,7 +609,7 @@ function updateDebris(dt) {
     if (!d.on) continue;
     d.life -= dt;
     if (d.life <= 0) { d.on = false; debrisMesh.setMatrixAt(i, ZERO); continue; }
-    d.v.y -= G * dt;
+    d.v.y -= grav * dt;
     d.p.addScaledVector(d.v, dt);
     d.e.x += d.w.x * dt; d.e.y += d.w.y * dt; d.e.z += d.w.z * dt;
     if (inRiver(d.p.x, d.p.z) && d.p.y < WATER_Y) {
@@ -728,7 +777,7 @@ function playerPal() {
 }
 
 // ---- 成就 ----
-const stats = { wins: 0, chainMax: 0, barrels: 0, bosses: 0, flawless: 0, multi3: 0, blocks: 0, dailyWins: 0 };
+const stats = { wins: 0, chainMax: 0, barrels: 0, bosses: 0, flawless: 0, multi3: 0, blocks: 0, dailyWins: 0, moonWins: 0, windStars: 0 };
 try {
   const d = JSON.parse(localStorage.getItem('blocktank.stats') || '{}') || {};
   for (const k of Object.keys(stats)) { const v = Number(d[k]); if (Number.isFinite(v) && v >= 0) stats[k] = Math.floor(v); }
@@ -746,6 +795,8 @@ const ACH = [
   { id: 'daily3', icon: '📅', name: '每日好習慣', desc: '每日挑戰贏 3 天', reward: 200, prog: () => [stats.dailyWins, 3] },
   { id: 'maxed', icon: '🛠️', name: '武裝到牙齒', desc: '兵工廠任一項升到滿級', reward: 150, prog: () => [Math.max(...SHOP.map(it => save[it.key])), SHOP_MAX] },
   { id: 'skin', icon: '🎨', name: '換新裝', desc: '買一套新塗裝', reward: 50, prog: () => [skinSave.owned.length - 1, 1] },
+  { id: 'moon', icon: '🌙', name: '月球漫步', desc: '打贏一場月球關卡', reward: 120, prog: () => [stats.moonWins, 1] },
+  { id: 'wind', icon: '🌬️', name: '逆風神射', desc: '有風的關卡拿到 3 顆星', reward: 150, prog: () => [stats.windStars, 1] },
 ];
 let achDone = new Set();
 try { const d = JSON.parse(localStorage.getItem('blocktank.ach') || '[]'); if (Array.isArray(d)) achDone = new Set(d.filter(id => ACH.some(a => a.id === id))); } catch (e) { /* 從頭算 */ }
@@ -773,6 +824,16 @@ function showAchPop() {
   if (!$('menu').classList.contains('hidden')) renderMenu();
 }
 
+function renderWind() {
+  const el = $('wind');
+  if (!wind) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const n = Math.min(3, Math.ceil(Math.abs(wind) / 0.9));
+  const arr = (wind > 0 ? '▶' : '◀').repeat(n);
+  el.innerHTML = wind > 0 ? `風 <b>${arr}</b>` : `<b>${arr}</b> 風`;
+  el.className = wind > 0 ? 'r' : 'l';
+}
+
 function after(t, fn) { timers.push({ t, fn }); }
 
 function clearLevel() {
@@ -791,6 +852,9 @@ function buildLevel(n) {
   clearLevel();
   levelNo = n; L = n === 0 ? dailyLevel() : getLevel(n);
   setTheme(L.theme || 'desert');
+  grav = G * (theme.grav || 1);
+  wind = L.wind || 0;
+  renderWind();
   player = addObject('tank', place(tankCells(1, playerPal(), false), 0, 4), { team: 'player' });
   const foes = L.foes || [{ k: L.boss ? 'boss' : 'tank', x: 0, z: L.ez, s: L.es }];
   enemies = foes.map((f, i) => {
@@ -941,6 +1005,8 @@ function showResult(win) {
     if (L.boss) stats.bosses++;
     if (player.alive === player.total) stats.flawless++;
     if (enemies.length >= 3) stats.multi3++;
+    if (theme.space) stats.moonWins++;
+    if (wind && n >= 3) stats.windStars++;
     after(0.9, checkAch);
     $('resInfo').innerHTML = `用了 ${shots} 發砲彈${n === 3 ? '，完美！' : `（${L.par} 發內打完可拿 3 星）`}<br><span class="gain">+${coins} 金幣</span>${extra}`;
     sfx.win();
@@ -970,10 +1036,11 @@ const SHELL_KIND = {
   enemy: { r: () => ENEMY_RADIUS * (1 - 0.08 * save.armor), pw: 0.85, mat: shellMatE, size: 1 },
   heavy: { r: () => ENEMY_RADIUS * 1.45 * (1 - 0.08 * save.armor), pw: 1.1, mat: shellMatE, size: 1.6 },
 };
-function launchVel(p0, T, flat = 1) {
+// comp：要不要自己把風算進去（敵人會，玩家要自己抓）
+function launchVel(p0, T, flat = 1, comp = false) {
   const dx = T.x - p0.x, dz = T.z - p0.z;
-  const t = (0.75 + Math.hypot(dx, dz) * 0.032) * flat;
-  return new V3(dx / t, (T.y - p0.y) / t + 0.5 * G * t, dz / t);
+  const t = (0.75 + Math.hypot(dx, dz) * 0.032) * flat * Math.sqrt(G / grav);   // 月球上飛比較久、一樣高
+  return new V3(dx / t - (comp ? 0.5 * wind * t : 0), (T.y - p0.y) / t + 0.5 * grav * t, dz / t);
 }
 function muzzle(o, dir, tag = 'barrel') {
   let best = -1, bz = 0;
@@ -1018,7 +1085,8 @@ function updateShells(dt) {
     const h = dt / steps;
     let hit = null;
     for (let n = 0; n < steps && !hit; n++) {
-      s.v.y -= G * h;
+      s.v.y -= grav * h;
+      s.v.x += wind * h;
       s.p.addScaledVector(s.v, h);
       hit = shellHits(s.p, s.owner);
       if (hit === 'block' && s.pierce > 0) {     // 穿甲彈：鑽過去
@@ -1110,7 +1178,7 @@ function enemyFire(o) {
       const sp = Math.max(1.2, L.spread + EK.spread - o.ai.shots * 1.6);
       const T = player.center.clone();
       T.y = 1.2; T.x += rand(-sp, sp); T.z += rand(-sp, sp) * 0.6;
-      spawnShell(p0, launchVel(p0, T), 'enemy', EK.shell);
+      spawnShell(p0, launchVel(p0, T, 1, true), 'enemy', EK.shell);
       sfx.fire(EK.shell === 'heavy' ? 0.9 : 0.6);
       recoil(o, -1);
     };
@@ -1211,9 +1279,10 @@ function updateAim() {
   const v = launchVel(p0, aimPoint, weapon === 'pierce' && ammo.pierce > 0 ? PIERCE_FLAT : 1);
   const p = new V3(), m = new THREE.Matrix4();
   let n = 0;
-  for (let i = 1; i < 400 && n < 60; i++) {
+  const maxDots = wind ? 13 : 60;    // 有風時預覽線只畫前半段（約 1 秒），後面要自己抓風
+  for (let i = 1; i < 700 && n < maxDots; i++) {
     const t = i * 0.012;
-    p.set(p0.x + v.x * t, p0.y + v.y * t - 0.5 * G * t * t, p0.z + v.z * t);
+    p.set(p0.x + v.x * t + 0.5 * wind * t * t, p0.y + v.y * t - 0.5 * grav * t * t, p0.z + v.z * t);
     const hh = shellHits(p, 'player');
     if (hh && !(hh === 'block' && weapon === 'pierce' && ammo.pierce > 0)) break;
     if (i % 7 === 0) { m.makeTranslation(p.x, p.y, p.z); dots.setMatrixAt(n++, m); }
@@ -1261,6 +1330,8 @@ function renderMenu() {
     b.onclick = () => startLevel(i);
     box.appendChild(b);
   }
+  const curBtn = box.querySelector('.cur');     // 關卡多時捲到目前這關
+  if (curBtn) box.scrollTop = Math.max(0, curBtn.offsetTop - box.offsetTop - 50);
 }
 function showMenu() {
   state = 'menu';
@@ -1477,9 +1548,11 @@ window.addEventListener('resize', resize);
 resize();
 applyQuality();
 
+// 測試用：網址加 ?bgtest 時改用計時器跑畫面（視窗在背景也能自動試玩）
+const nextFrame = location.search.includes('bgtest') ? f => setTimeout(() => f(performance.now()), 16) : requestAnimationFrame;
 let last = performance.now();
 function frame(now) {
-  requestAnimationFrame(frame);
+  nextFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (paused) { renderer.render(scene, camera); return; }
 
@@ -1513,7 +1586,7 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 showMenu();
-requestAnimationFrame(frame);
+nextFrame(frame);
 
 // 給測試用
 let noEnemy = false;
