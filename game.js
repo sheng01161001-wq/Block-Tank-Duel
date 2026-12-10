@@ -1,7 +1,7 @@
 // 積木坦克對決 —— 方塊坦克砲擊遊戲（原創）
 import * as THREE from 'three';
 
-const VERSION = 'v1.0';
+const VERSION = 'v2.0';
 const S = 0.5;                 // 一個方塊的邊長（世界單位）
 const G = 18;                  // 重力
 const WATER_Y = -0.7;          // 河面高度
@@ -28,11 +28,11 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
-scene.background = makeSky();
 scene.fog = new THREE.Fog(0xf2d3a6, 70, 150);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 400);
 
-scene.add(new THREE.HemisphereLight(0xfff1dc, 0xa0703c, 1.15));
+const hemi = new THREE.HemisphereLight(0xfff1dc, 0xa0703c, 1.15);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0d0, 2.3);
 sun.position.set(-18, 32, 14);
 sun.target.position.set(0, 0, -16);
@@ -45,11 +45,11 @@ scene.add(sun, sun.target);
 const flash = new THREE.PointLight(0xffaa55, 0, 30, 2);
 scene.add(flash);
 
-function makeSky() {
+function makeSky(cols) {
   const c = document.createElement('canvas'); c.width = 4; c.height = 256;
   const g = c.getContext('2d');
   const gr = g.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, '#5aa4e0'); gr.addColorStop(0.55, '#a9d2ef'); gr.addColorStop(1, '#f6dcae');
+  gr.addColorStop(0, cols[0]); gr.addColorStop(0.55, cols[1]); gr.addColorStop(1, cols[2]);
   g.fillStyle = gr; g.fillRect(0, 0, 4, 256);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
@@ -75,6 +75,26 @@ const blockMat = new THREE.MeshLambertMaterial({ map: blockTex });
 const fireTex = makeRadial(['rgba(255,252,230,1)', 'rgba(255,205,90,1)', 'rgba(255,120,30,0.85)', 'rgba(200,60,10,0)']);
 const smokeTex = makeRadial(['rgba(255,255,255,0.95)', 'rgba(255,255,255,0.6)', 'rgba(255,255,255,0)']);
 
+// ================= 場景主題 =================
+const THEMES = {
+  desert: { name: '沙漠', sky: ['#5aa4e0', '#a9d2ef', '#f6dcae'], fog: 0xf2d3a6, exposure: 1.05,
+    hemi: [0xfff1dc, 0xa0703c, 1.15], sun: [0xfff0d0, 2.3],
+    ground: ['#e2c48a', '#e8cb93', '#d7b47c'], speck: '#8fae4c', path: ['#c9a066', '#c0975e'],
+    strata: ['#c8693a', '#dc8d52', '#b65832', '#e2a368', '#cf7744'], cap: ['#e8b67a', '#9bb04a'],
+    bed: ['#8a6a48', '#7d5f40'], water: 0x3ab0c6, waterOp: 0.82, lava: false, far: 0xc77b4a, tree: 'cactus', rock: ['#9c7d60', '#8a6c52'] },
+  snow: { name: '雪原', sky: ['#6f9cc9', '#bcd3ea', '#eef3f8'], fog: 0xdfe8f1, exposure: 1.0,
+    hemi: [0xf4f8ff, 0x8a9aae, 1.2], sun: [0xf2f6ff, 2.1],
+    ground: ['#eef3f9', '#f7fafd', '#e2e9f2'], speck: '#b7c5d6', path: ['#c9d1db', '#bec7d2'],
+    strata: ['#8b98a7', '#a6b2bf', '#7a8694', '#bcc6d1', '#95a1af'], cap: ['#ffffff', '#e8eef6'],
+    bed: ['#4f6476', '#465a6b'], water: 0xa9e3f5, waterOp: 0.9, lava: false, far: 0x9eacbc, tree: 'pine', rock: ['#8d99a6', '#7b8794'] },
+  lava: { name: '火山', sky: ['#1f1426', '#56242a', '#d0643a'], fog: 0x5a2a22, exposure: 1.1,
+    hemi: [0xffc9a0, 0x4a1a10, 0.95], sun: [0xffb37a, 1.7],
+    ground: ['#5b4b45', '#52423b', '#483933'], speck: '#7d3c22', path: ['#3b312d', '#342b27'],
+    strata: ['#3a2e2a', '#4b3b34', '#2f2521', '#5b473d', '#41342e'], cap: ['#2a201c', '#7a3a1e'],
+    bed: ['#ff6a1a', '#ff8a2a'], water: 0xff5a12, waterOp: 0.96, lava: true, far: 0x3c2c2a, tree: 'deadtree', rock: ['#3a2f2a', '#2e2622'] },
+};
+let theme = THEMES.desert;
+
 // ================= 地形（不會壞） =================
 function hash2(x, z) {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(z | 0, 668265263);
@@ -92,58 +112,80 @@ function groundH(x, z) {
   if (inRiver(x, z)) return -1.6;
   return 0;
 }
-function buildTerrain() {
+let terrainGroup = null, water = null;
+// 岩漿光源一直留在場景裡（只調亮度），避免換場景時光源數量改變、整個畫面重新編譯卡頓
+const lavaGlow = new THREE.PointLight(0xff6a20, 0, 26, 2);
+lavaGlow.position.set(0, 1.5, -13);
+scene.add(lavaGlow);
+function pick(arr, r) { return arr[Math.min(arr.length - 1, Math.floor(r * arr.length))]; }
+function buildTerrain(th) {
+  if (terrainGroup) {
+    scene.remove(terrainGroup);
+    terrainGroup.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+  terrainGroup = new THREE.Group();
   const list = []; // [x, yCenter, z, sy, color]
-  const strata = ['#c8693a', '#dc8d52', '#b65832', '#e2a368', '#cf7744'];
   for (let tz = -72; tz <= 26; tz++) {
     for (let tx = -30; tx < 30; tx++) {
       const h = groundH(tx + 0.5, tz + 0.5);
       if (h > 0.5) {
         for (let y = -2; y < h; y += 2) {
           const top = Math.min(h, y + 2);
-          list.push([tx + 0.5, (y + top) / 2, tz + 0.5, top - y, strata[((y + 2) / 2 + (hash2(tx, tz) > 0.85 ? 1 : 0)) % strata.length]]);
+          list.push([tx + 0.5, (y + top) / 2, tz + 0.5, top - y, th.strata[((y + 2) / 2 + (hash2(tx, tz) > 0.85 ? 1 : 0)) % th.strata.length]]);
         }
-        list.push([tx + 0.5, h + 0.1, tz + 0.5, 0.2, hash2(tz, tx) > 0.7 ? '#9bb04a' : '#e8b67a']);
+        list.push([tx + 0.5, h + 0.1, tz + 0.5, 0.2, hash2(tz, tx) > 0.7 ? th.cap[1] : th.cap[0]]);
       } else if (h < -1) {
-        list.push([tx + 0.5, -2.3, tz + 0.5, 1.4, hash2(tx, tz) > 0.5 ? '#8a6a48' : '#7d5f40']);
+        list.push([tx + 0.5, -2.3, tz + 0.5, 1.4, hash2(tx, tz) > 0.5 ? th.bed[0] : th.bed[1]]);
       } else {
         const path = Math.abs(tx + 0.5) < 2.6;
         const r = hash2(tx * 3, tz * 7);
-        let col = path ? (r > 0.5 ? '#c9a066' : '#c0975e') : (r > 0.92 ? '#d7b47c' : r > 0.5 ? '#e8cb93' : '#e2c48a');
-        if (!path && r < 0.03) col = '#8fae4c';
+        let col = path ? pick(th.path, r) : pick(th.ground, r);
+        if (!path && r < 0.03) col = th.speck;
         list.push([tx + 0.5, -1, tz + 0.5, 2, col]);
       }
     }
   }
-  const geo = new THREE.BoxGeometry(1, 1, 1);
-  const mat = new THREE.MeshLambertMaterial({ map: blockTex });
-  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new V3(), s = new V3(), c = new THREE.Color();
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ map: blockTex }), list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new V3(), sc = new V3(), c = new THREE.Color();
   list.forEach((t, i) => {
-    m.compose(p.set(t[0], t[1], t[2]), q, s.set(1, t[3], 1));
+    m.compose(p.set(t[0], t[1], t[2]), q, sc.set(1, t[3], 1));
     mesh.setMatrixAt(i, m);
     mesh.setColorAt(i, c.set(t[4]).multiplyScalar(0.94 + hash2(i, 5) * 0.12));
   });
   mesh.receiveShadow = true; mesh.castShadow = true;
-  scene.add(mesh);
-  // 河水
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(CLIFF_X * 2, RIVER[1] - RIVER[0]),
-    new THREE.MeshLambertMaterial({ color: 0x3ab0c6, transparent: true, opacity: 0.82 }));
+  terrainGroup.add(mesh);
+  // 河水／冰河／岩漿
+  const wmat = th.lava ? new THREE.MeshBasicMaterial({ color: th.water, transparent: true, opacity: th.waterOp })
+    : new THREE.MeshLambertMaterial({ color: th.water, transparent: true, opacity: th.waterOp });
+  water = new THREE.Mesh(new THREE.PlaneGeometry(CLIFF_X * 2, RIVER[1] - RIVER[0]), wmat);
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, WATER_Y, (RIVER[0] + RIVER[1]) / 2);
-  water.receiveShadow = true;
-  scene.add(water);
-  // 遠方的平頂山
-  const farMat = new THREE.MeshLambertMaterial({ color: 0xc77b4a });
+  water.receiveShadow = !th.lava;
+  terrainGroup.add(water);
+  lavaGlow.intensity = th.lava ? 120 : 0;
+  // 遠方的山
+  const farMat = new THREE.MeshLambertMaterial({ color: th.far });
   const far = [[-55, -120, 30, 22, 26], [10, -140, 44, 30, 20], [60, -110, 26, 18, 24], [-30, -160, 50, 26, 30], [70, -60, 20, 14, 30], [-70, -70, 22, 16, 30]];
   for (const [x, z, w, h, d] of far) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), farMat);
     b.position.set(x, h / 2 - 2, z);
-    scene.add(b);
+    terrainGroup.add(b);
   }
-  return water;
+  scene.add(terrainGroup);
 }
-const water = buildTerrain();
+function setTheme(key) {
+  const th = THEMES[key] || THEMES.desert;
+  if (th === theme && terrainGroup) return;
+  theme = th;
+  if (scene.background) scene.background.dispose();
+  scene.background = makeSky(th.sky);
+  scene.fog.color.set(th.fog);
+  hemi.color.set(th.hemi[0]); hemi.groundColor.set(th.hemi[1]); hemi.intensity = th.hemi[2];
+  sun.color.set(th.sun[0]); sun.intensity = th.sun[1];
+  renderer.toneMappingExposure = th.exposure;
+  buildTerrain(th);
+}
+setTheme('desert');
 
 // ================= 方塊世界 =================
 const grid = new Map();       // 格子 → 物件編號*65536 + 方塊編號
@@ -276,7 +318,7 @@ function crateCells() {
 function rockCells(r) {
   const b = new B();
   for (let x = -r; x <= r; x++) for (let y = 0; y <= r; y++) for (let z = -r; z <= r; z++) {
-    if (x * x + (y * 1.3) ** 2 + z * z <= r * r * (0.75 + Math.random() * 0.4)) b.set(x, y, z, Math.random() > 0.5 ? '#9c7d60' : '#8a6c52');
+    if (x * x + (y * 1.3) ** 2 + z * z <= r * r * (0.75 + Math.random() * 0.4)) b.set(x, y, z, Math.random() > 0.5 ? theme.rock[0] : theme.rock[1]);
   }
   return b.list();
 }
@@ -310,6 +352,31 @@ function cactusCells(h) {
   b.box(2, 3, 3, 3, 1, 1, '#4f9a3c').box(3, 3, 4, 5, 1, 1, '#4f9a3c');
   return b.list();
 }
+function pineCells(h) {
+  const b = new B();
+  b.box(0, 1, 0, 2, 0, 1, '#6b4a2e');
+  let y = 3;
+  for (const r of [4, 3, 2, 1]) {
+    for (let k = 0; k < 2; k++, y++) {
+      for (let x = -r + 1; x <= r; x++) for (let z = -r + 1; z <= r; z++) {
+        if ((x - 0.5) ** 2 + (z - 0.5) ** 2 > r * r) continue;
+        const edge = (x - 0.5) ** 2 + (z - 0.5) ** 2 > (r - 1) * (r - 1);
+        b.set(x, y, z, k === 1 && edge ? '#f4f8fc' : (x + z) % 2 ? '#2f6b45' : '#3a7d52');
+      }
+    }
+  }
+  b.set(0, y, 0, '#ffffff').set(1, y, 1, '#ffffff');
+  return b.list();
+}
+function deadTreeCells(h) {
+  const b = new B();
+  for (let y = 0; y < h; y++) b.box(0, 1, y, y, 0, 1, y % 2 ? '#2b211d' : '#352823');
+  b.box(-3, -1, 5, 5, 0, 0, '#2b211d').set(-3, 6, 0, '#2b211d').set(-3, 7, 0, '#ff7a2a');
+  b.box(2, 4, 7, 7, 1, 1, '#2b211d').set(4, 8, 1, '#2b211d');
+  b.set(0, h, 0, '#ff9a3a');
+  return b.list();
+}
+function treeCells(h) { return theme.tree === 'pine' ? pineCells(h) : theme.tree === 'deadtree' ? deadTreeCells(h) : cactusCells(h); }
 function place(cells, wx, wz) {
   const ox = Math.round(wx / S), oz = Math.round(wz / S);
   return cells.map(c => [c[0] + ox, c[1], c[2] + oz, c[3], c[4]]);
@@ -324,7 +391,7 @@ function buildThing(d) {
     case 'tower': return addObject('block', place(towerCells(d.h || 12), d.x, d.z), { team });
     case 'tnt': return addObject('tnt', place(tntCells(), d.x, d.z), { radius: 3.4 });
     case 'mine': return addObject('tnt', place(mineCells(), d.x, d.z), { radius: 2.3 });
-    case 'cactus': return addObject('deco', place(cactusCells(d.h || 9), d.x, d.z));
+    case 'cactus': return addObject('deco', place(treeCells(d.h || 9), d.x, d.z));
   }
 }
 
@@ -349,7 +416,24 @@ const LEVELS = [
     { t: 'tnt', x: -10, z: -36 }, { t: 'tnt', x: 10, z: -38 }, { t: 'tnt', x: -5, z: -29 }, { t: 'tnt', x: 5, z: -29 },
     { t: 'mine', x: -2, z: -19 }, { t: 'mine', x: 3, z: -20 },
     { t: 'cactus', x: -14, z: -26 }, { t: 'cactus', x: 14, z: -44 }, { t: 'crate', x: 12, z: -18 } ] },
+  { name: '雪原堡壘', theme: 'snow', es: 1.15, ez: -36, reload: 5.2, spread: 5.5, par: 7, things: [
+    { t: 'sand', x: 0, z: -5, w: 6, team: 'player' },
+    { t: 'wall', x: -6, z: -22, w: 4, h: 7 }, { t: 'wall', x: 7, z: -24, w: 3, h: 6 },
+    { t: 'tower', x: -10, z: -27, h: 12 }, { t: 'tower', x: 10, z: -27, h: 12 },
+    { t: 'tnt', x: -7, z: -33 }, { t: 'tnt', x: 7, z: -38 }, { t: 'tnt', x: 10, z: -31.5 },
+    { t: 'mine', x: -6, z: -18 }, { t: 'mine', x: -2, z: -18 }, { t: 'mine', x: 2, z: -18 }, { t: 'mine', x: 6, z: -18 },
+    { t: 'cactus', x: -12, z: -20 }, { t: 'cactus', x: 13, z: -20 }, { t: 'cactus', x: -14, z: -40 }, { t: 'cactus', x: 12, z: 2 }, { t: 'cactus', x: -13, z: -2 },
+    { t: 'rock', x: 14, z: -8 } ] },
+  { name: '火山頭目', theme: 'lava', es: 1.4, ez: -41, boss: true, reload: 4.3, spread: 5, par: 9, things: [
+    { t: 'sand', x: -4, z: -5, w: 4, team: 'player' }, { t: 'sand', x: 5, z: -5, w: 4, team: 'player' },
+    { t: 'wall', x: -6, z: -22, w: 4, h: 5 }, { t: 'wall', x: 6, z: -24, w: 4, h: 5 },
+    { t: 'tower', x: -11, z: -31, h: 14 }, { t: 'tower', x: 11, z: -31, h: 14 },
+    { t: 'tnt', x: -6.5, z: -36 }, { t: 'tnt', x: 6.5, z: -36 }, { t: 'tnt', x: -9, z: -44 }, { t: 'tnt', x: 9, z: -44 },
+    { t: 'mine', x: -4, z: -18 }, { t: 'mine', x: 0, z: -18 }, { t: 'mine', x: 4, z: -18 },
+    { t: 'cactus', x: -14, z: -24 }, { t: 'cactus', x: 13, z: -36 }, { t: 'cactus', x: -13, z: 2 }, { t: 'cactus', x: 14, z: -4 },
+    { t: 'rock', x: -14, z: -8, r: 3 } ] },
 ];
+const THEME_CYCLE = ['desert', 'snow', 'lava'];
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function getLevel(n) {
   if (n <= LEVELS.length) return LEVELS[n - 1];
@@ -371,7 +455,8 @@ function getLevel(n) {
   const nm = Math.floor(r() * 6);
   for (let i = 0; i < nm; i++) things.push({ t: 'mine', x: -7.5 + i * 3 + R(-0.4, 0.4), z: R(-18, -17) });
   for (let i = 0; i < 4; i++) { let z = R(-44, 2); if (z > RIVER[0] - 3 && z < RIVER[1] + 3) z = RIVER[1] + 4; things.push({ t: r() < 0.6 ? 'cactus' : 'rock', x: (r() < 0.5 ? -1 : 1) * R(11, 15), z }); }
-  return { name: boss ? '頭目關' : '無盡戰場', es, ez, boss, reload: Math.max(3.2, 4.8 - k * 0.12), spread: Math.max(3, 5 - k * 0.15), par: 8, things };
+  const th = THEME_CYCLE[n % 3];
+  return { name: (boss ? '頭目關・' : '無盡戰場・') + THEMES[th].name, theme: th, es, ez, boss, reload: Math.max(3.2, 4.8 - k * 0.12), spread: Math.max(3, 5 - k * 0.15), par: 8, things };
 }
 
 // ================= 碎塊（飛散的方塊） =================
@@ -461,13 +546,15 @@ function fxExplosion(p, power = 1) {
   shake = Math.min(1.4, shake + 0.45 * power);
 }
 function fxSplash(p) {
-  for (let i = 0; i < 12; i++) puff(false, tmpV.set(p.x + rand(-0.6, 0.6), WATER_Y + 0.2, p.z + rand(-0.6, 0.6)), tmpV2.set(rand(-1.5, 1.5), rand(5, 11), rand(-1.5, 1.5)), 0.6, rand(1.6, 2.6), rand(0.6, 1.0), 0xeaf8ff, -9);
-  for (let i = 0; i < 24; i++) spawnDebris(tmpV.set(p.x, WATER_Y + 0.2, p.z), tmpC.set(i % 2 ? 0xbfefff : 0x7fd3e6), tmpV2.set(rand(-3, 3), rand(5, 10), rand(-3, 3)), 0.45, rand(0.8, 1.3));
+  const lava = theme.lava;
+  for (let i = 0; i < 12; i++) puff(lava, tmpV.set(p.x + rand(-0.6, 0.6), WATER_Y + 0.2, p.z + rand(-0.6, 0.6)), tmpV2.set(rand(-1.5, 1.5), rand(5, 11), rand(-1.5, 1.5)), 0.6, rand(1.6, 2.6), rand(0.6, 1.0), lava ? 0xffffff : 0xeaf8ff, -9);
+  for (let i = 0; i < 24; i++) spawnDebris(tmpV.set(p.x, WATER_Y + 0.2, p.z), tmpC.set(lava ? (i % 2 ? 0xffb02a : 0xff5a10) : (i % 2 ? 0xbfefff : 0x7fd3e6)), tmpV2.set(rand(-3, 3), rand(5, 10), rand(-3, 3)), 0.45, rand(0.8, 1.3));
+  if (lava) for (let i = 0; i < 5; i++) puff(false, tmpV.set(p.x, WATER_Y + 0.5, p.z), tmpV2.set(rand(-1, 1), rand(1, 3), rand(-1, 1)), 1, 4, rand(1.5, 2.2), 0x3a3030, 1);
   shake = Math.min(1.4, shake + 0.15);
   sfx.splash();
 }
 function fxDust(p) {
-  for (let i = 0; i < 14; i++) spawnDebris(tmpV.copy(p).setY(groundH(p.x, p.z) + 0.3), tmpC.set(i % 2 ? 0xd9b97f : 0xc79f63), tmpV2.set(rand(-5, 5), rand(4, 9), rand(-5, 5)), 0.6, rand(1.5, 2.5));
+  for (let i = 0; i < 14; i++) spawnDebris(tmpV.copy(p).setY(groundH(p.x, p.z) + 0.3), tmpC.set(i % 2 ? theme.ground[0] : theme.path[0]), tmpV2.set(rand(-5, 5), rand(4, 9), rand(-5, 5)), 0.6, rand(1.5, 2.5));
 }
 
 // ================= 聲音 =================
@@ -517,6 +604,32 @@ let barrelToast = false, shake = 0, hintShown = true;
 let unlocked = Math.max(1, parseInt(localStorage.getItem('blocktank.unlocked') || '1', 10) || 1);
 let stars = {}; try { stars = JSON.parse(localStorage.getItem('blocktank.stars') || '{}') || {}; } catch (e) { stars = {}; }
 
+// 存檔：金幣、升級、特殊砲彈（數字＝每關可用幾發，0＝還沒買）
+const SAVE_KEY = 'blocktank.save';
+const save = { coins: 0, power: 0, armor: 0, scatter: 0, rocket: 0, pierce: 0 };
+try {
+  const d = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {};
+  for (const k of Object.keys(save)) { const v = Number(d[k]); if (Number.isFinite(v) && v >= 0) save[k] = Math.floor(v); }
+} catch (e) { /* 存檔壞了就從頭 */ }
+function persist() { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); }
+const SHOP = [
+  { key: 'power', icon: '💥', name: '砲彈威力', desc: '每級爆炸範圍 +8%', price: l => 80 + l * 70 },
+  { key: 'armor', icon: '🛡️', name: '坦克裝甲', desc: '每級被打少掉 8%', price: l => 80 + l * 70 },
+  { key: 'scatter', icon: '🎆', name: '散彈', desc: '一次射 3 發，打一大片', price: l => l ? 60 + l * 50 : 120, weapon: true },
+  { key: 'rocket', icon: '🚀', name: '火箭彈', desc: '超大爆炸，一發掀翻', price: l => l ? 90 + l * 60 : 200, weapon: true },
+  { key: 'pierce', icon: '🔩', name: '穿甲彈', desc: '先鑽穿掩體，再爆炸', price: l => l ? 70 + l * 55 : 150, weapon: true },
+];
+const SHOP_MAX = 5;
+const WEAPONS = {
+  normal: { icon: '●', name: '一般' },
+  scatter: { icon: '🎆', name: '散彈' },
+  rocket: { icon: '🚀', name: '火箭' },
+  pierce: { icon: '🔩', name: '穿甲' },
+};
+let weapon = 'normal';
+const ammo = { scatter: 0, rocket: 0, pierce: 0 };
+const powerMul = () => 1 + 0.08 * save.power;
+
 function after(t, fn) { timers.push({ t, fn }); }
 
 function clearLevel() {
@@ -534,10 +647,13 @@ function clearLevel() {
 function buildLevel(n) {
   clearLevel();
   levelNo = n; L = getLevel(n);
+  setTheme(L.theme || 'desert');
   player = addObject('tank', place(tankCells(1, PAL.player, false), 0, 4), { team: 'player' });
   enemy = addObject('tank', place(tankCells(L.es, L.boss ? PAL.boss : PAL.enemy, true), 0, L.ez), { team: 'enemy' });
   for (const d of L.things) buildThing(d);
   shots = 0; enemyShots = 0; enemyTimer = 5; reload = 0; chain = 0; barrelToast = false;
+  weapon = 'normal';
+  for (const k of Object.keys(ammo)) ammo[k] = save[k];
   camMode = 'base'; camPos.copy(CAM_BASE.pos); camLook.copy(CAM_BASE.look);
   $('lv').textContent = `第 ${n} 關`;
   updateHUD();
@@ -549,6 +665,8 @@ function startLevel(n) {
   $('menu').classList.add('hidden'); $('result').classList.add('hidden');
   $('hud').classList.remove('hidden'); $('reticle').classList.remove('hidden');
   hintShown = true; $('hint').classList.remove('hidden'); $('hint').style.opacity = 1;
+  $('shop').classList.add('hidden');
+  renderWeapons();
   resetReticle();
   toast(`第 ${n} 關・${L.name}`);
 }
@@ -588,16 +706,11 @@ function explode(pos, radius, power = 1) {
     removeBlock(o, i, vel);
     touched.add(o);
   }
-  for (const o of touched) {
-    if (o.type === 'tnt') { if (!o.exploded) { o.exploded = true; pendingTNT.push({ o, t: 0.14 }); } }
-    else collapse(o);
-  }
   if (!touched.size && pos.y <= groundH(pos.x, pos.z) + 0.6) fxDust(pos);
   fxExplosion(pos, power);
   sfx.boom(power > 1.2);
   buzz(power > 1.2 ? 90 : 35);
-  updateHUD();
-  checkEnd();
+  settleTouched(touched);
 }
 function detonateTNT(o) {
   const c = o.center.clone();
@@ -627,10 +740,12 @@ function checkEnd() {
   if (state !== 'play') return;
   if (enemy.alive / enemy.total < WIN_RATIO) {
     state = 'ending';
+    $('weapons').classList.add('hidden');
     after(0.3, () => megaBlast(enemy));
     after(2.1, () => showResult(true));
   } else if (player.alive / player.total < LOSE_RATIO) {
     state = 'ending';
+    $('weapons').classList.add('hidden');
     after(0.3, () => megaBlast(player));
     after(2.1, () => showResult(false));
   }
@@ -638,6 +753,7 @@ function checkEnd() {
 function showResult(win) {
   state = 'result';
   $('hud').classList.add('hidden'); $('reticle').classList.add('hidden'); $('hint').classList.add('hidden');
+  $('weapons').classList.add('hidden');
   const title = $('resTitle');
   title.textContent = win ? '勝利！' : '被打爆了…';
   title.classList.toggle('lose', !win);
@@ -651,12 +767,17 @@ function showResult(win) {
     unlocked = Math.max(unlocked, levelNo + 1);
     localStorage.setItem('blocktank.unlocked', unlocked);
     localStorage.setItem('blocktank.stars', JSON.stringify(stars));
-    $('resInfo').textContent = `用了 ${shots} 發砲彈${n === 3 ? '，完美！' : `（${L.par} 發內打完可拿 3 星）`}`;
+    const coins = (30 + n * 15 + levelNo * 5) * (L.boss ? 2 : 1);
+    save.coins += coins; persist();
+    $('resInfo').innerHTML = `用了 ${shots} 發砲彈${n === 3 ? '，完美！' : `（${L.par} 發內打完可拿 3 星）`}<br><span class="gain">+${coins} 金幣</span>`;
     sfx.win();
   } else {
-    $('resInfo').textContent = '躲在掩體後面、先打斷敵人的砲管試試看！';
+    const coins = 10 + levelNo * 2;
+    save.coins += coins; persist();
+    $('resInfo').innerHTML = `躲在掩體後面、先打斷敵人的砲管試試看！<br><span class="gain">+${coins} 金幣</span>　去兵工廠升級再來！`;
     sfx.lose();
   }
+  $('weapons').classList.add('hidden');
   $('btnNext').classList.toggle('hidden', !win);
   $('result').classList.remove('hidden');
 }
@@ -665,9 +786,19 @@ function showResult(win) {
 const shellGeo = new THREE.SphereGeometry(0.3, 12, 8);
 const shellMatP = new THREE.MeshLambertMaterial({ color: 0x2b2f35 });
 const shellMatE = new THREE.MeshBasicMaterial({ color: 0xff8a2a });
-function launchVel(p0, T) {
+const shellMatR = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
+const shellMatX = new THREE.MeshLambertMaterial({ color: 0xc9d2dc });
+const PIERCE_FLAT = 0.6;      // 穿甲彈彈道比較平
+const SHELL_KIND = {
+  normal: { r: () => SHELL_RADIUS * powerMul(), pw: 1.15, mat: shellMatP, size: 1 },
+  scatter: { r: () => 1.9 * powerMul(), pw: 0.9, mat: shellMatP, size: 0.8 },
+  rocket: { r: () => 4.0 * powerMul(), pw: 1.9, mat: shellMatR, size: 1.5 },
+  pierce: { r: () => 2.0 * powerMul(), pw: 1.05, mat: shellMatX, size: 1.1 },
+  enemy: { r: () => ENEMY_RADIUS * (1 - 0.08 * save.armor), pw: 0.85, mat: shellMatE, size: 1 },
+};
+function launchVel(p0, T, flat = 1) {
   const dx = T.x - p0.x, dz = T.z - p0.z;
-  const t = 0.75 + Math.hypot(dx, dz) * 0.032;
+  const t = (0.75 + Math.hypot(dx, dz) * 0.032) * flat;
   return new V3(dx / t, (T.y - p0.y) / t + 0.5 * G * t, dz / t);
 }
 function muzzle(o, dir) {
@@ -682,10 +813,12 @@ function muzzle(o, dir) {
   for (const i of o.barrel) if (o.live[i] && o.cells[i][2] * dir === bz) { sx += o.cells[i][0]; sy += o.cells[i][1]; n++; }
   return new V3((sx / n) * S + S / 2, (sy / n) * S + S / 2, o.cells[best][2] * S + S / 2 + dir * S);
 }
-function spawnShell(p0, v, owner) {
-  const m = new THREE.Mesh(shellGeo, owner === 'player' ? shellMatP : shellMatE);
+function spawnShell(p0, v, owner, kind = owner === 'player' ? 'normal' : 'enemy') {
+  const K0 = SHELL_KIND[kind];
+  const m = new THREE.Mesh(shellGeo, K0.mat);
+  m.scale.setScalar(K0.size);
   m.castShadow = true; m.position.copy(p0); scene.add(m);
-  shells.push({ p: p0.clone(), v, owner, m, trail: 0 });
+  shells.push({ p: p0.clone(), v, owner, m, trail: 0, kind, pierce: kind === 'pierce' ? 7 : 0, drilled: null });
   puff(true, p0, tmpV.copy(v).normalize().multiplyScalar(4), 0.6, 2.4, 0.25);
   for (let i = 0; i < 4; i++) puff(false, p0, tmpV.copy(v).normalize().multiplyScalar(rand(1, 3)).add(tmpV2.set(rand(-1, 1), rand(0, 1), rand(-1, 1))), 0.8, 2.8, rand(0.8, 1.3), 0xbdb5ab, 0.8);
 }
@@ -707,23 +840,72 @@ function updateShells(dt) {
       s.v.y -= G * h;
       s.p.addScaledVector(s.v, h);
       hit = shellHits(s.p, s.owner);
+      if (hit === 'block' && s.pierce > 0) {     // 穿甲彈：鑽過去
+        s.drilled = s.drilled || new Set();
+        drill(s.p, s.v, s.drilled);
+        s.pierce -= s.v.length() * h;
+        hit = null;
+      }
     }
+    if (s.drilled && s.drilled.size) { settleTouched(s.drilled); s.drilled.clear(); }
     s.m.position.copy(s.p);
     s.trail -= dt;
-    if (s.trail <= 0) { s.trail = 0.03; puff(false, s.p, tmpV.set(0, 0.3, 0), 0.35, 1.2, 0.7, s.owner === 'player' ? 0xf2eee8 : 0xffc89a); }
+    if (s.trail <= 0) {
+      s.trail = 0.03;
+      if (s.kind === 'rocket') puff(true, s.p, tmpV.set(0, 0.2, 0), 0.5, 1.4, 0.35);
+      puff(false, s.p, tmpV.set(0, 0.3, 0), 0.35, 1.2, 0.7, s.owner === 'player' ? 0xf2eee8 : 0xffc89a);
+    }
     if (!hit) continue;
     scene.remove(s.m); shells.splice(k, 1);
     if (hit === 'water') fxSplash(s.p);
-    else if (hit !== 'out') explode(s.p, s.owner === 'player' ? SHELL_RADIUS : ENEMY_RADIUS, s.owner === 'player' ? 1.15 : 0.85);
-    if (s.owner === 'player') { camMode = 'hold'; camHold = 1.0; holdAt.copy(s.p); }
+    else if (hit !== 'out') explode(s.p, SHELL_KIND[s.kind].r(), SHELL_KIND[s.kind].pw);
+    if (s.owner === 'player' && camMode !== 'hold') { camMode = 'hold'; camHold = 1.0; holdAt.copy(s.p); }
   }
+}
+function drill(p, v, touched) {
+  const cx = Math.floor(p.x / S), cy = Math.floor(p.y / S), cz = Math.floor(p.z / S);
+  const vel = new V3();
+  for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) for (let dz = -2; dz <= 2; dz++) {
+    if (cy + dy < 0 || dx * dx + dy * dy + dz * dz > 4.5) continue;
+    const ref = grid.get(K(cx + dx, cy + dy, cz + dz));
+    if (ref === undefined) continue;
+    const o = refObj(ref);
+    if (o.team === 'player') continue;
+    vel.copy(v).multiplyScalar(rand(0.2, 0.45)).add(tmpV.set(rand(-3, 3), rand(1, 5), rand(-3, 3)));
+    removeBlock(o, ref % 65536, vel);
+    touched.add(o);
+  }
+  if (Math.random() < 0.3) puff(true, p, tmpV.set(rand(-2, 2), rand(1, 3), rand(-2, 2)), 0.3, 1.1, 0.25);
+}
+function settleTouched(touched) {
+  for (const o of touched) {
+    if (o.type === 'tnt') { if (!o.exploded) { o.exploded = true; pendingTNT.push({ o, t: 0.14 }); } }
+    else collapse(o);
+  }
+  updateHUD();
+  checkEnd();
 }
 function playerFire() {
   if (!canFire() || !aimPoint) return;
   const p0 = muzzle(player, -1) || player.center.clone().add(tmpV.set(0, 1.5, -2));
-  spawnShell(p0, launchVel(p0, aimPoint), 'player');
+  const w = weapon !== 'normal' && ammo[weapon] > 0 ? weapon : 'normal';
+  if (w === 'scatter') {
+    const side = new V3(aimPoint.z - p0.z, 0, -(aimPoint.x - p0.x)).normalize();
+    for (const off of [-2.2, 0, 2.2]) {
+      const T = aimPoint.clone().addScaledVector(side, off);
+      T.y = Math.max(T.y, groundH(T.x, T.z));
+      spawnShell(p0, launchVel(p0, T), 'player', 'scatter');
+    }
+  } else {
+    spawnShell(p0, launchVel(p0, aimPoint, w === 'pierce' ? PIERCE_FLAT : 1), 'player', w);
+  }
+  if (w !== 'normal') {
+    ammo[w]--;
+    if (ammo[w] <= 0) weapon = 'normal';
+    renderWeapons();
+  }
   shots++; reload = 0.5; updateHUD();
-  sfx.fire(); buzz(25);
+  sfx.fire(w === 'rocket' ? 1.3 : 1); buzz(w === 'rocket' ? 60 : 25);
   recoil(player, 1);
   camMode = 'follow';
   if (hintShown) { hintShown = false; $('hint').style.opacity = 0; }
@@ -738,7 +920,7 @@ function enemyFire() {
   const T = player.center.clone();
   T.y = 1.2; T.x += rand(-sp, sp); T.z += rand(-sp, sp) * 0.6;
   enemyShots++;
-  spawnShell(p0, launchVel(p0, T), 'enemy');
+  spawnShell(p0, launchVel(p0, T), 'enemy', 'enemy');
   sfx.fire(0.6);
   recoil(enemy, -1);
 }
@@ -799,7 +981,7 @@ marker.add(cone, ring); marker.visible = false; scene.add(marker);
 
 function resetReticle() {
   const v = enemy.center.clone().project(camera);
-  rx = (v.x * 0.5 + 0.5) * W + 60; ry = (-v.y * 0.5 + 0.5) * H + 30;
+  rx = (v.x * 0.5 + 0.5) * W + 28; ry = (-v.y * 0.5 + 0.5) * H + 10;
   clampReticle();
 }
 function clampReticle() { rx = clamp(rx, 20, W - 20); ry = clamp(ry, 60, H - 20); }
@@ -829,13 +1011,14 @@ function updateAim() {
   cone.position.y = 1.6 + Math.sin(performance.now() / 180) * 0.25;
   // 拋物線預覽
   const p0 = muzzle(player, -1) || player.center.clone().add(tmpV.set(0, 1.5, -2));
-  const v = launchVel(p0, aimPoint);
+  const v = launchVel(p0, aimPoint, weapon === 'pierce' && ammo.pierce > 0 ? PIERCE_FLAT : 1);
   const p = new V3(), m = new THREE.Matrix4();
   let n = 0;
   for (let i = 1; i < 400 && n < 60; i++) {
     const t = i * 0.012;
     p.set(p0.x + v.x * t, p0.y + v.y * t - 0.5 * G * t * t, p0.z + v.z * t);
-    if (shellHits(p, 'player')) break;
+    const hh = shellHits(p, 'player');
+    if (hh && !(hh === 'block' && weapon === 'pierce' && ammo.pierce > 0)) break;
     if (i % 7 === 0) { m.makeTranslation(p.x, p.y, p.z); dots.setMatrixAt(n++, m); }
   }
   dots.count = n; dots.instanceMatrix.needsUpdate = true;
@@ -870,6 +1053,7 @@ function renderMenu() {
   const cur = Math.min(unlocked, 99);
   $('btnPlay').textContent = `開始 第 ${cur} 關`;
   const box = $('levels'); box.innerHTML = '';
+  $('menuCoins').textContent = save.coins;
   const maxShow = Math.max(6, Math.min(cur + 2, 30));
   for (let i = 1; i <= maxShow; i++) {
     const b = document.createElement('button');
@@ -882,8 +1066,8 @@ function renderMenu() {
 }
 function showMenu() {
   state = 'menu';
-  $('result').classList.add('hidden'); $('hud').classList.add('hidden');
-  $('reticle').classList.add('hidden'); $('hint').classList.add('hidden');
+  $('result').classList.add('hidden'); $('hud').classList.add('hidden'); $('shop').classList.add('hidden');
+  $('reticle').classList.add('hidden'); $('hint').classList.add('hidden'); $('weapons').classList.add('hidden');
   buildLevel(Math.min(unlocked, 99));
   renderMenu();
   $('menu').classList.remove('hidden');
@@ -892,6 +1076,67 @@ $('btnPlay').onclick = () => startLevel(Math.min(unlocked, 99));
 $('btnNext').onclick = () => startLevel(levelNo + 1);
 $('btnRetry').onclick = () => startLevel(levelNo);
 $('btnMenu').onclick = showMenu;
+
+// ================= 兵工廠（商店） =================
+let shopFrom = 'menu';
+function renderShop() {
+  $('shopCoins').textContent = save.coins;
+  const box = $('shopList'); box.innerHTML = '';
+  for (const it of SHOP) {
+    const lv = save[it.key], full = lv >= SHOP_MAX, price = it.price(lv);
+    const card = document.createElement('div');
+    card.className = 'card' + (lv ? ' own' : '');
+    const pips = Array.from({ length: SHOP_MAX }, (_, i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+    const sub = it.weapon ? (lv ? `每關 ${lv} 發` : '還沒買') : `第 ${lv} 級`;
+    card.innerHTML = `<div class="ic">${it.icon}</div><div class="tx"><b>${it.name}</b><span>${it.desc}</span><div class="pips">${pips}<em>${sub}</em></div></div>`;
+    const b = document.createElement('button');
+    b.className = 'buy';
+    b.innerHTML = full ? '滿級' : `${it.weapon && !lv ? '購買' : (it.weapon ? '+1 發' : '升級')}<small><i class="coin"></i> ${price}</small>`;
+    b.disabled = full || save.coins < price;
+    b.onclick = () => {
+      if (save[it.key] >= SHOP_MAX || save.coins < price) return;
+      save.coins -= price; save[it.key]++; persist();
+      tone(880, 0.2, 0.12, 'square'); tone(1320, 0.2, 0.18, 'square', 0.08);
+      renderShop();
+    };
+    card.appendChild(b);
+    box.appendChild(card);
+  }
+}
+function openShop(from) {
+  audio();
+  shopFrom = from;
+  $('menu').classList.add('hidden'); $('result').classList.add('hidden');
+  renderShop();
+  $('shop').classList.remove('hidden');
+}
+$('btnShop').onclick = () => openShop('menu');
+$('btnShop2').onclick = () => openShop('result');
+$('btnShopBack').onclick = () => {
+  $('shop').classList.add('hidden');
+  if (shopFrom === 'result') $('result').classList.remove('hidden');
+  else { renderMenu(); $('menu').classList.remove('hidden'); }
+};
+
+// ================= 砲彈切換列 =================
+function renderWeapons() {
+  const bar = $('weapons');
+  const owned = Object.keys(ammo).filter(k => save[k] > 0);
+  bar.classList.toggle('hidden', !owned.length || state !== 'play');
+  $('hint').classList.toggle('up', owned.length > 0);
+  bar.innerHTML = '';
+  for (const k of ['normal', ...owned]) {
+    const b = document.createElement('button');
+    const n = k === 'normal' ? '∞' : ammo[k];
+    b.className = (weapon === k ? 'sel' : '') + (k !== 'normal' && ammo[k] <= 0 ? ' empty' : '');
+    b.innerHTML = `<span class="ic">${WEAPONS[k].icon}</span><span class="nm">${WEAPONS[k].name}</span><span class="am">${n}</span>`;
+    b.onclick = () => {
+      if (k !== 'normal' && ammo[k] <= 0) { toast('這種砲彈用完了'); return; }
+      weapon = k; renderWeapons();
+    };
+    bar.appendChild(b);
+  }
+}
 const muteBtn = $('mute');
 const setMuteIcon = () => { muteBtn.textContent = muted ? '🔇' : '🔊'; };
 muteBtn.onclick = () => { muted = !muted; localStorage.setItem('blocktank.mute', muted ? '1' : '0'); setMuteIcon(); };
@@ -929,7 +1174,7 @@ function frame(now) {
   updateSprites(dt);
   updateRecoil(dt);
   flash.intensity *= Math.exp(-dt * 9);
-  water.material.opacity = 0.8 + Math.sin(now / 700) * 0.04;
+  water.material.opacity = Math.min(1, theme.waterOp - 0.02 + Math.sin(now / 700) * 0.04);
   for (const o of objects) if (o.dirty) { o.mesh.instanceMatrix.needsUpdate = true; o.dirty = false; }
 
   updateCamera(dt);

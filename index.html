@@ -65,6 +65,37 @@
   .stars span:nth-child(1){animation-delay:.35s}.stars span:nth-child(2){animation-delay:.6s}.stars span:nth-child(3){animation-delay:.85s}
   #resInfo{font-size:18px;font-weight:700;color:#ffe9cf;text-shadow:0 2px 4px rgba(0,0,0,.6)}
   .btnrow{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  /* ---- 金幣、兵工廠、砲彈列 ---- */
+  .coins{display:inline-flex;align-items:center;gap:6px;background:rgba(30,15,5,.65);border:2px solid #ffd257;border-radius:999px;padding:5px 16px;font-weight:900;font-size:20px;color:#ffe27a;text-shadow:0 2px 0 rgba(0,0,0,.4)}
+  .coin{display:inline-block;width:1em;height:1em;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b0,#ffd23f 45%,#d08a10);box-shadow:inset 0 0 0 .12em #b8740c;vertical-align:-.14em;font-style:normal}
+  .gain{color:#ffe27a;font-weight:900;font-size:22px}
+  .btn.shop{font-size:20px;padding:12px 30px;background:linear-gradient(#ffd45c,#e6a21f);box-shadow:0 6px 0 #9a6410,0 10px 18px rgba(0,0,0,.3)}
+  #shop{justify-content:flex-start;padding-top:calc(env(safe-area-inset-top) + 22px);overflow-y:auto;background:linear-gradient(rgba(25,12,4,.6),rgba(25,12,4,.88))}
+  .shophead{display:flex;align-items:center;justify-content:space-between;width:100%;max-width:460px}
+  .shoptitle{font-size:34px;font-weight:900;color:#ffd257;-webkit-text-stroke:1.5px #5a2208;text-shadow:0 4px 0 #b4521a}
+  .shoplist{display:flex;flex-direction:column;gap:10px;width:100%;max-width:460px}
+  .card{display:flex;align-items:center;gap:12px;background:rgba(255,240,220,.1);border:2px solid rgba(255,255,255,.18);border-radius:16px;padding:10px 12px;text-align:left}
+  .card.own{border-color:rgba(255,210,90,.55);background:rgba(255,210,90,.12)}
+  .card .ic{font-size:34px;width:46px;text-align:center;flex:none}
+  .card .tx{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0}
+  .card .tx b{font-size:18px}
+  .card .tx span{font-size:13px;color:#ffe2c2}
+  .pips{display:flex;align-items:center;gap:4px;margin-top:2px}
+  .pips i{width:14px;height:8px;border-radius:3px;background:rgba(0,0,0,.4)}
+  .pips i.on{background:#ffd257}
+  .pips em{font-style:normal;font-size:12px;color:#ffd257;margin-left:6px;font-weight:700;white-space:nowrap}
+  .buy{flex:none;width:84px;padding:8px 4px;border:0;border-radius:12px;font-family:inherit;font-weight:900;font-size:16px;color:#fff;background:linear-gradient(#86e65e,#3dad2e);box-shadow:0 4px 0 #24701b;cursor:pointer;display:flex;flex-direction:column;align-items:center;line-height:1.2}
+  .buy small{font-size:13px;color:#fff6c8}
+  .buy:active{transform:translateY(3px)}
+  .buy:disabled{background:#6b5a4c;box-shadow:0 4px 0 #3e332a;color:#c9b9aa;cursor:default}
+  #weapons{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 12px);transform:translateX(-50%);display:flex;gap:8px;pointer-events:auto}
+  #weapons button{width:66px;height:66px;border-radius:16px;border:3px solid rgba(255,255,255,.35);background:rgba(30,15,5,.7);color:#fff;font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;position:relative;transition:transform .1s}
+  #weapons button .ic{font-size:22px;line-height:1}
+  #weapons button .nm{font-size:12px;font-weight:900}
+  #weapons button .am{position:absolute;top:-8px;right:-8px;min-width:24px;height:24px;border-radius:12px;background:#e3672a;font-size:13px;font-weight:900;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #fff}
+  #weapons button.sel{border-color:#ffd257;background:rgba(160,90,10,.85);transform:translateY(-5px);box-shadow:0 0 16px rgba(255,210,90,.6)}
+  #weapons button.empty{opacity:.4}
+  #hint.up{bottom:calc(env(safe-area-inset-bottom) + 96px)}
   #ver{position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom) + 4px);font-size:11px;opacity:.55;pointer-events:none}
 </style>
 <script type="importmap">
@@ -92,9 +123,11 @@
 
 <div id="menu" class="screen">
   <div class="logo"><div class="t1">積木坦克</div><div class="t2">對決</div></div>
+  <div class="coins"><i class="coin"></i> <b id="menuCoins">0</b></div>
   <button id="btnPlay" class="btn big">開始 第 1 關</button>
+  <button id="btnShop" class="btn shop">🔧 兵工廠</button>
   <div id="levels" class="levels"></div>
-  <div class="how">拖曳移動準心・放開就開砲<br>把敵方坦克打掉一半就贏，TNT 會連鎖爆炸！<br>打斷敵人的砲管，它就不能開砲了</div>
+  <div class="how">拖曳移動準心・放開就開砲<br>把敵方坦克打掉一半就贏，TNT 會連鎖爆炸！<br>打斷敵人的砲管，它就不能開砲了<br>過關拿金幣，去兵工廠買火箭彈、散彈！</div>
 </div>
 
 <div id="result" class="screen hidden">
@@ -103,12 +136,19 @@
   <div id="resInfo"></div>
   <button id="btnNext" class="btn big">下一關</button>
   <div class="btnrow">
+    <button id="btnShop2" class="btn sub">🔧 兵工廠</button>
     <button id="btnRetry" class="btn sub">再玩一次</button>
     <button id="btnMenu" class="btn sub">回選單</button>
   </div>
 </div>
+<div id="shop" class="screen hidden">
+  <div class="shophead"><div class="shoptitle">兵工廠</div><div class="coins"><i class="coin"></i> <b id="shopCoins">0</b></div></div>
+  <div id="shopList" class="shoplist"></div>
+  <button id="btnShopBack" class="btn sub">返回</button>
+</div>
+<div id="weapons" class="hidden"></div>
 <div id="ver"></div>
 
-<script type="module" src="game.js?v=1.0"></script>
+<script type="module" src="game.js?v=2.0"></script>
 </body>
 </html>
