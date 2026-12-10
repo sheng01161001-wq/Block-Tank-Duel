@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>積木坦克對決</title>
+<meta name="theme-color" content="#3a1d0c">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{width:100%;height:100%;overflow:hidden;background:#1d120a;font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;color:#fff}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .hidden{display:none!important}
+
+  /* ---- 上方狀態列 ---- */
+  #hud{position:fixed;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 10px) 12px 0;pointer-events:none;display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;align-items:center;gap:10px}
+  .pill{background:rgba(30,15,5,.6);border:2px solid rgba(255,255,255,.25);border-radius:999px;padding:4px 12px;font-weight:900;font-size:15px;white-space:nowrap;text-shadow:0 2px 0 rgba(0,0,0,.4)}
+  .bar{flex:1;display:flex;align-items:center;gap:8px;font-weight:900;font-size:14px;text-shadow:0 2px 0 rgba(0,0,0,.5)}
+  .bar span{width:36px;text-align:right}
+  .bar i{flex:1;height:16px;border-radius:999px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.35);overflow:hidden;display:block}
+  .bar b{display:block;height:100%;width:100%;border-radius:999px;transition:width .35s ease-out}
+  #ehp{background:linear-gradient(#ffb36b,#e3672a)}
+  #php{background:linear-gradient(#7fc0ff,#2f74d0)}
+  #mute{pointer-events:auto;width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.4);background:rgba(30,15,5,.6);color:#fff;font-size:18px;cursor:pointer}
+
+  #hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);background:rgba(30,15,5,.65);border:2px solid rgba(255,255,255,.3);padding:10px 18px;border-radius:999px;font-weight:900;font-size:16px;white-space:nowrap;pointer-events:none;transition:opacity .6s;animation:hintPulse 1.6s ease-in-out infinite}
+  @keyframes hintPulse{50%{transform:translateX(-50%) scale(1.06)}}
+  #toast{position:fixed;left:50%;top:24%;transform:translate(-50%,-50%);font-size:30px;font-weight:900;color:#ffd84a;text-shadow:0 3px 0 #a3420f,0 6px 14px rgba(0,0,0,.5);pointer-events:none;opacity:0;white-space:nowrap;text-align:center}
+  #toast.show{animation:toastPop 1.8s ease-out forwards}
+  @keyframes toastPop{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}22%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-70%) scale(1)}}
+
+  /* ---- 準心 ---- */
+  #reticle{position:fixed;left:0;top:0;width:54px;height:54px;margin:-27px 0 0 -27px;pointer-events:none;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px rgba(0,0,0,.35),inset 0 0 0 2px rgba(0,0,0,.25);transition:opacity .2s,border-color .2s}
+  #reticle::before,#reticle::after{content:"";position:absolute;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
+  #reticle::before{left:50%;top:-10px;bottom:-10px;width:3px;margin-left:-1.5px}
+  #reticle::after{top:50%;left:-10px;right:-10px;height:3px;margin-top:-1.5px}
+  #reticle i{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#ff3b2f;z-index:1}
+  #reticle.wait{opacity:.35;border-color:#ccc}
+
+  /* ---- 選單與結果畫面 ---- */
+  .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;background:linear-gradient(rgba(25,12,4,.25),rgba(25,12,4,.78))}
+  .logo{line-height:.95;animation:bob 2.4s ease-in-out infinite;margin-bottom:6px}
+  .logo div{font-weight:900;color:#ffd257;-webkit-text-stroke:2px #5a2208;text-shadow:0 5px 0 #b4521a,0 10px 18px rgba(0,0,0,.5)}
+  .logo .t1{font-size:clamp(48px,15vw,92px)}
+  .logo .t2{font-size:clamp(56px,18vw,110px);color:#ff9d3b}
+  @keyframes bob{50%{transform:translateY(-8px) rotate(-1.5deg)}}
+  .btn{pointer-events:auto;border:0;border-radius:18px;font-family:inherit;font-weight:900;color:#fff;cursor:pointer;text-shadow:0 2px 0 rgba(0,0,0,.3);transition:transform .08s}
+  .btn:active{transform:translateY(4px)}
+  .btn.big{font-size:26px;padding:16px 44px;background:linear-gradient(#86e65e,#3dad2e);box-shadow:0 7px 0 #24701b,0 12px 20px rgba(0,0,0,.35)}
+  .btn.sub{font-size:17px;padding:10px 26px;background:linear-gradient(#ffb25c,#e2701f);box-shadow:0 5px 0 #96440f}
+  .levels{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:340px}
+  .levels button{pointer-events:auto;width:46px;height:46px;border-radius:12px;border:0;font-size:18px;font-weight:900;font-family:inherit;color:#fff;background:#e2701f;box-shadow:0 4px 0 #96440f;cursor:pointer;position:relative}
+  .levels button.cur{background:#3dad2e;box-shadow:0 4px 0 #24701b}
+  .levels button:disabled{background:#6b5a4c;box-shadow:0 4px 0 #3e332a;color:#b9a99a;cursor:default}
+  .levels button small{position:absolute;left:0;right:0;bottom:-2px;font-size:9px;color:#ffe27a;letter-spacing:-1px}
+  .how{font-size:15px;line-height:1.7;color:#ffe9cf;text-shadow:0 2px 4px rgba(0,0,0,.6);font-weight:700}
+  .restitle{font-size:clamp(52px,16vw,96px);font-weight:900;color:#ffd84a;-webkit-text-stroke:2px #5a2208;text-shadow:0 5px 0 #b4521a,0 12px 20px rgba(0,0,0,.5);animation:pop .6s cubic-bezier(.2,1.6,.4,1) both}
+  .restitle.lose{color:#c9d3e0;text-shadow:0 5px 0 #3b4a5e,0 12px 20px rgba(0,0,0,.5)}
+  @keyframes pop{0%{transform:scale(.2);opacity:0}100%{transform:scale(1);opacity:1}}
+  .stars{display:flex;gap:10px;font-size:58px;line-height:1}
+  .stars span{color:#5b4636;text-shadow:0 4px 0 rgba(0,0,0,.35);transform:scale(0);animation:pop .45s cubic-bezier(.2,1.6,.4,1) forwards}
+  .stars span.on{color:#ffd84a;text-shadow:0 4px 0 #b4521a,0 0 18px rgba(255,210,80,.7)}
+  .stars span:nth-child(1){animation-delay:.35s}.stars span:nth-child(2){animation-delay:.6s}.stars span:nth-child(3){animation-delay:.85s}
+  #resInfo{font-size:18px;font-weight:700;color:#ffe9cf;text-shadow:0 2px 4px rgba(0,0,0,.6)}
+  .btnrow{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  #ver{position:fixed;right:8px;bottom:calc(env(safe-area-inset-bottom) + 4px);font-size:11px;opacity:.55;pointer-events:none}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="row">
+    <div class="pill" id="lv">第 1 關</div>
+    <div class="bar"><span>敵方</span><i><b id="ehp"></b></i></div>
+    <button id="mute" title="聲音開關">🔊</button>
+  </div>
+  <div class="row">
+    <div class="pill" id="shots">砲彈 0</div>
+    <div class="bar"><span>我方</span><i><b id="php"></b></i></div>
+    <div style="width:40px"></div>
+  </div>
+</div>
+<div id="hint" class="hidden">拖曳移動準心，放開就開砲</div>
+<div id="toast"></div>
+<div id="reticle" class="hidden"><i></i></div>
+
+<div id="menu" class="screen">
+  <div class="logo"><div class="t1">積木坦克</div><div class="t2">對決</div></div>
+  <button id="btnPlay" class="btn big">開始 第 1 關</button>
+  <div id="levels" class="levels"></div>
+  <div class="how">拖曳移動準心・放開就開砲<br>把敵方坦克打掉一半就贏，TNT 會連鎖爆炸！<br>打斷敵人的砲管，它就不能開砲了</div>
+</div>
+
+<div id="result" class="screen hidden">
+  <div id="resTitle" class="restitle">勝利！</div>
+  <div id="stars" class="stars"><span>★</span><span>★</span><span>★</span></div>
+  <div id="resInfo"></div>
+  <button id="btnNext" class="btn big">下一關</button>
+  <div class="btnrow">
+    <button id="btnRetry" class="btn sub">再玩一次</button>
+    <button id="btnMenu" class="btn sub">回選單</button>
+  </div>
+</div>
+<div id="ver"></div>
+
+<script type="module" src="game.js?v=1.0"></script>
+</body>
+</html>
