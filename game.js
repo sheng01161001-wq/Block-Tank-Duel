@@ -1,7 +1,7 @@
 // 積木坦克對決 —— 方塊坦克砲擊遊戲（原創）
 import * as THREE from 'three';
 
-const VERSION = 'v3.0';
+const VERSION = 'v4.0';
 const S = 0.5;                 // 一個方塊的邊長（世界單位）
 const G = 18;                  // 重力
 const WATER_Y = -0.7;          // 河面高度
@@ -236,6 +236,7 @@ function addObject(type, cells, opt = {}) {
 function removeBlock(o, i, vel) {
   if (!o.live[i]) return false;
   o.live[i] = 0; o.alive--;
+  if (o.team !== 'player' && state === 'play') stats.blocks++;
   const c = o.cells[i];
   grid.delete(K(c[0], c[1], c[2]));
   if (vel) { o.mesh.getColorAt(i, tmpC); spawnDebris(cellPos(c, tmpV2), tmpC, vel); }
@@ -300,6 +301,12 @@ function tankCells(s, P, mirror, twin = false) {
   }
   b.set(-(hw - 1), th, -hl, P.light).set(hw - 1, th, -hl, P.light);
   const list = b.list();
+  if (P.camo) {          // 迷彩塗裝：車身隨機換成迷彩色塊
+    for (const c of list) {
+      if (c[3] !== P.main && c[3] !== P.turret && c[3] !== P.dark) continue;
+      if (hash2(c[0] * 7 + (c[1] >> 1) * 13, (c[2] >> 1) * 5 + c[1]) > 0.62) c[3] = P.camo[hash2(c[0], c[2] * 3 + c[1]) > 0.5 ? 1 : 0];
+    }
+  }
   if (mirror) for (const c of list) c[2] = -c[2];
   return list;
 }
@@ -696,6 +703,76 @@ let weapon = 'normal';
 const ammo = { scatter: 0, rocket: 0, pierce: 0 };
 const powerMul = () => 1 + 0.08 * save.power;
 
+// ---- 坦克塗裝 ----
+const SKINS = [
+  { key: 'blue', name: '海軍藍', price: 0, pal: null },
+  { key: 'camo', name: '叢林迷彩', price: 300, pal: { main: '#5f7a3a', dark: '#45592a', turret: '#6c8843', track: '#2e3226', wheel: '#6f7560', barrel: '#363b2c', light: '#ffe07a' }, camo: ['#3c4f25', '#8b7b4b'] },
+  { key: 'snow', name: '雪地迷彩', price: 300, pal: { main: '#dfe5ea', dark: '#aeb8c2', turret: '#eef2f5', track: '#3a3f46', wheel: '#8a929c', barrel: '#4a525c', light: '#9cf3ff' }, camo: ['#9aa6b2', '#c6ced6'] },
+  { key: 'pink', name: '糖果粉', price: 400, pal: { main: '#f08cc0', dark: '#c9609a', turret: '#ffa8d4', track: '#4a3442', wheel: '#a07890', barrel: '#6a4a5c', light: '#fff2a8' } },
+  { key: 'red', name: '火焰紅', price: 500, pal: { main: '#d23a2a', dark: '#9a2418', turret: '#e85a3a', track: '#2e2422', wheel: '#7a5a52', barrel: '#3a2a26', light: '#ffd24a' }, camo: ['#ff8a2a', '#f2c230'] },
+  { key: 'gold', name: '黑金', price: 800, pal: { main: '#2a2a30', dark: '#1a1a1e', turret: '#3a3a42', track: '#141416', wheel: '#d4a52a', barrel: '#d4a52a', light: '#ffe27a' }, camo: ['#d4a52a', '#b88a1a'] },
+];
+const skinSave = { owned: ['blue'], cur: 'blue' };
+try {
+  const d = JSON.parse(localStorage.getItem('blocktank.skins') || 'null');
+  if (d && Array.isArray(d.owned)) {
+    skinSave.owned = d.owned.filter((k, i, a) => SKINS.some(sk => sk.key === k) && a.indexOf(k) === i);
+    if (!skinSave.owned.includes('blue')) skinSave.owned.unshift('blue');
+    if (skinSave.owned.includes(d.cur)) skinSave.cur = d.cur;
+  }
+} catch (e) { /* 存檔壞了就用預設 */ }
+function persistSkins() { localStorage.setItem('blocktank.skins', JSON.stringify(skinSave)); }
+function playerPal() {
+  const sk = SKINS.find(x => x.key === skinSave.cur) || SKINS[0];
+  return sk.pal ? { ...sk.pal, camo: sk.camo } : PAL.player;
+}
+
+// ---- 成就 ----
+const stats = { wins: 0, chainMax: 0, barrels: 0, bosses: 0, flawless: 0, multi3: 0, blocks: 0, dailyWins: 0 };
+try {
+  const d = JSON.parse(localStorage.getItem('blocktank.stats') || '{}') || {};
+  for (const k of Object.keys(stats)) { const v = Number(d[k]); if (Number.isFinite(v) && v >= 0) stats[k] = Math.floor(v); }
+} catch (e) { /* 從頭算 */ }
+const ACH = [
+  { id: 'win1', icon: '🎖️', name: '初次勝利', desc: '打贏第一場', reward: 50, prog: () => [stats.wins, 1] },
+  { id: 'win10', icon: '🏅', name: '身經百戰', desc: '打贏 10 場', reward: 150, prog: () => [stats.wins, 10] },
+  { id: 'chain3', icon: '🧨', name: '連環爆破', desc: 'TNT 一次連鎖 3 個', reward: 100, prog: () => [stats.chainMax, 3] },
+  { id: 'barrel', icon: '✂️', name: '繳械', desc: '打斷敵人的砲管', reward: 80, prog: () => [stats.barrels, 1] },
+  { id: 'boss', icon: '👑', name: '頭目剋星', desc: '打爆一隻頭目', reward: 150, prog: () => [stats.bosses, 1] },
+  { id: 'flawless', icon: '🛡️', name: '毫髮無傷', desc: '我方坦克一塊都沒掉就過關', reward: 150, prog: () => [stats.flawless, 1] },
+  { id: 'multi', icon: '⚔️', name: '以一敵三', desc: '打贏有 3 台敵人的關卡', reward: 120, prog: () => [stats.multi3, 1] },
+  { id: 'stars10', icon: '⭐', name: '神射手', desc: '10 關拿到 3 顆星', reward: 200, prog: () => [Object.values(stars).filter(v => v >= 3).length, 10] },
+  { id: 'blocks', icon: '🧱', name: '拆遷大隊', desc: '累積打掉 10000 塊方塊', reward: 200, prog: () => [stats.blocks, 10000] },
+  { id: 'daily3', icon: '📅', name: '每日好習慣', desc: '每日挑戰贏 3 天', reward: 200, prog: () => [stats.dailyWins, 3] },
+  { id: 'maxed', icon: '🛠️', name: '武裝到牙齒', desc: '兵工廠任一項升到滿級', reward: 150, prog: () => [Math.max(...SHOP.map(it => save[it.key])), SHOP_MAX] },
+  { id: 'skin', icon: '🎨', name: '換新裝', desc: '買一套新塗裝', reward: 50, prog: () => [skinSave.owned.length - 1, 1] },
+];
+let achDone = new Set();
+try { const d = JSON.parse(localStorage.getItem('blocktank.ach') || '[]'); if (Array.isArray(d)) achDone = new Set(d.filter(id => ACH.some(a => a.id === id))); } catch (e) { /* 從頭算 */ }
+function persistStats() { localStorage.setItem('blocktank.stats', JSON.stringify(stats)); }
+const achQueue = [];
+let achShowing = false;
+function checkAch() {
+  let got = false;
+  for (const a of ACH) {
+    if (achDone.has(a.id)) continue;
+    const [v, need] = a.prog();
+    if (v >= need) { achDone.add(a.id); save.coins += a.reward; achQueue.push(a); got = true; }
+  }
+  persistStats();
+  if (got) { persist(); localStorage.setItem('blocktank.ach', JSON.stringify([...achDone])); showAchPop(); }
+}
+function showAchPop() {
+  if (achShowing || !achQueue.length) return;
+  achShowing = true;
+  const a = achQueue.shift(), el = $('achPop');
+  el.innerHTML = `🏆 成就達成：${a.icon} ${a.name}<small>+${a.reward} 金幣</small>`;
+  el.classList.add('show');
+  [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.18, 0.25, 'triangle', i * 0.09));
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => { achShowing = false; showAchPop(); }, 400); }, 2300);
+  if (!$('menu').classList.contains('hidden')) renderMenu();
+}
+
 function after(t, fn) { timers.push({ t, fn }); }
 
 function clearLevel() {
@@ -714,11 +791,12 @@ function buildLevel(n) {
   clearLevel();
   levelNo = n; L = n === 0 ? dailyLevel() : getLevel(n);
   setTheme(L.theme || 'desert');
-  player = addObject('tank', place(tankCells(1, PAL.player, false), 0, 4), { team: 'player' });
+  player = addObject('tank', place(tankCells(1, playerPal(), false), 0, 4), { team: 'player' });
   const foes = L.foes || [{ k: L.boss ? 'boss' : 'tank', x: 0, z: L.ez, s: L.es }];
   enemies = foes.map((f, i) => {
     const o = addObject('tank', place(ENEMY_KIND[f.k].cells(f.s || 1), f.x, f.z), { team: 'enemy' });
     o.ai = { kind: f.k, timer: 5 + i * 1.7, shots: 0, dead: false, toast: false, win: ENEMY_KIND[f.k].win || WIN_RATIO };
+    if (ENEMY_KIND[f.k].move) o.ai.mv = { dir: i % 2 ? 1 : -1, t: rand(0.8, 1.6), off: 0, range: 6 };
     return o;
   });
   for (const d of L.things) buildThing(d);
@@ -736,7 +814,7 @@ function startLevel(n) {
   $('menu').classList.add('hidden'); $('result').classList.add('hidden');
   $('hud').classList.remove('hidden'); $('reticle').classList.remove('hidden');
   hintShown = true; $('hint').classList.remove('hidden'); $('hint').style.opacity = 1;
-  $('shop').classList.add('hidden');
+  $('shop').classList.add('hidden'); $('pauseScreen').classList.add('hidden'); paused = false;
   renderWeapons();
   resetReticle();
   toast(n === 0 ? L.name : `第 ${n} 關・${L.name}`);
@@ -831,6 +909,7 @@ function checkEnd() {
 }
 function showResult(win) {
   state = 'result';
+  persistStats();      // 輸了也要記住打掉的方塊數
   $('hud').classList.add('hidden'); $('reticle').classList.add('hidden'); $('hint').classList.add('hidden');
   $('weapons').classList.add('hidden');
   const title = $('resTitle');
@@ -847,6 +926,7 @@ function showResult(win) {
       coins = 40 + n * 15;
       if (localStorage.getItem('blocktank.daily') !== todayKey()) {
         coins += DAILY_BONUS; localStorage.setItem('blocktank.daily', todayKey());
+        stats.dailyWins++;
         extra = `（含每日獎勵 ${DAILY_BONUS}）`;
       } else extra = '（今天的每日獎勵已經領過）';
     } else {
@@ -857,6 +937,11 @@ function showResult(win) {
       coins = (30 + n * 15 + levelNo * 5) * (L.boss ? 2 : 1);
     }
     save.coins += coins; persist();
+    stats.wins++;
+    if (L.boss) stats.bosses++;
+    if (player.alive === player.total) stats.flawless++;
+    if (enemies.length >= 3) stats.multi3++;
+    after(0.9, checkAch);
     $('resInfo').innerHTML = `用了 ${shots} 發砲彈${n === 3 ? '，完美！' : `（${L.par} 發內打完可拿 3 星）`}<br><span class="gain">+${coins} 金幣</span>${extra}`;
     sfx.win();
   } else {
@@ -904,7 +989,7 @@ function muzzle(o, dir, tag = 'barrel') {
 }
 const ENEMY_KIND = {
   tank: { cells: s => tankCells(s, PAL.enemy, true), spread: 0, shell: 'enemy', reload: 1 },
-  scout: { cells: () => tankCells(0.75, PAL.scout, true), spread: 1.5, shell: 'enemy', reload: 1.35 },
+  scout: { cells: () => tankCells(0.75, PAL.scout, true), spread: 1.5, shell: 'enemy', reload: 1.35, move: true },   // 小坦克會左右移動
   boss: { cells: s => tankCells(s, PAL.boss, true), spread: 0, shell: 'enemy', reload: 1 },
   twin: { cells: s => tankCells(s, PAL.twin, true, true), spread: 0.5, shell: 'enemy', reload: 1.15, twin: true },
   fortress: { cells: () => fortressCells(true), spread: 0, shell: 'heavy', reload: 1.3, win: 0.45 },   // 碉堡要打掉 55% 才算毀
@@ -975,6 +1060,11 @@ function drill(p, v, touched) {
 }
 function settleTouched(touched) {
   for (const o of touched) {
+    if (o.ai && !o.ai.dead && !o.ai.toast && !o.barrel.some(i => o.live[i])) {
+      o.ai.toast = true; stats.barrels++;
+      toast(enemies.length > 1 ? '有一台敵人砲管斷了！' : '敵人砲管斷了，不能開砲！');
+      checkAch();
+    }
     if (o.type === 'tnt') { if (!o.exploded) { o.exploded = true; pendingTNT.push({ o, t: 0.14 }); } }
     else collapse(o);
   }
@@ -1134,7 +1224,7 @@ function updateAim() {
 let drag = null;
 canvas.addEventListener('pointerdown', e => {
   audio();
-  if (state !== 'play' || drag) return;
+  if (paused || state !== 'play' || drag) return;
   drag = { id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
   if (drag.mouse) { rx = e.clientX; ry = e.clientY; clampReticle(); }
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 舊瀏覽器 */ }
@@ -1228,6 +1318,36 @@ function renderShop() {
       if (save[it.key] >= SHOP_MAX || save.coins < price) return;
       save.coins -= price; save[it.key]++; persist();
       tone(880, 0.2, 0.12, 'square'); tone(1320, 0.2, 0.18, 'square', 0.08);
+      checkAch();
+      renderShop();
+    };
+    card.appendChild(b);
+    box.appendChild(card);
+  }
+  const head = document.createElement('div');
+  head.className = 'shopsec'; head.textContent = '🎨 坦克塗裝';
+  box.appendChild(head);
+  for (const sk of SKINS) {
+    const own = skinSave.owned.includes(sk.key), cur = skinSave.cur === sk.key;
+    const P = sk.pal || PAL.player, c2 = sk.camo ? sk.camo[0] : P.dark;
+    const card = document.createElement('div');
+    card.className = 'card' + (cur ? ' own' : '');
+    card.innerHTML = `<div class="swatch" style="background:linear-gradient(135deg,${P.turret} 0 32%,${c2} 32% 48%,${P.main} 48% 72%,${P.dark} 72%)"></div><div class="tx"><b>${sk.name}</b><span>${cur ? '使用中' : own ? '已擁有，按「換上」' : '還沒買'}</span></div>`;
+    const b = document.createElement('button');
+    b.className = 'buy';
+    if (cur) { b.textContent = '使用中'; b.disabled = true; }
+    else if (own) b.textContent = '換上';
+    else { b.innerHTML = `購買<small><i class="coin"></i> ${sk.price}</small>`; b.disabled = save.coins < sk.price; }
+    b.onclick = () => {
+      if (!skinSave.owned.includes(sk.key)) {
+        if (save.coins < sk.price) return;
+        save.coins -= sk.price; persist();
+        skinSave.owned.push(sk.key);
+        tone(880, 0.2, 0.12, 'square'); tone(1320, 0.2, 0.18, 'square', 0.08);
+      }
+      skinSave.cur = sk.key; persistSkins();
+      if (state === 'menu') buildLevel(levelNo);   // 背景的坦克馬上換色
+      checkAch();
       renderShop();
     };
     card.appendChild(b);
@@ -1242,6 +1362,76 @@ function openShop(from) {
   $('shop').classList.remove('hidden');
 }
 $('btnShop').onclick = () => openShop('menu');
+
+// ================= 成就畫面 =================
+function renderAch() {
+  $('achCount').textContent = `${achDone.size} / ${ACH.length}`;
+  const box = $('achList'); box.innerHTML = '';
+  for (const a of ACH) {
+    const done = achDone.has(a.id);
+    const [v, need] = a.prog();
+    const pct = Math.min(100, Math.round(Math.min(v, need) / need * 100));
+    const card = document.createElement('div');
+    card.className = 'card ' + (done ? 'done' : 'locked');
+    card.innerHTML = `<div class="ic">${a.icon}</div><div class="tx"><b>${a.name}${done ? ' ✔' : ''}</b><span>${a.desc}</span>${done ? '' : `<div class="prog"><i style="width:${pct}%"></i></div><span>${Math.min(v, need)} / ${need}</span>`}</div><div class="reward">+${a.reward} <i class="coin"></i></div>`;
+    box.appendChild(card);
+  }
+}
+$('btnAch').onclick = () => { audio(); $('menu').classList.add('hidden'); renderAch(); $('ach').classList.remove('hidden'); };
+$('btnAchBack').onclick = () => { $('ach').classList.add('hidden'); renderMenu(); $('menu').classList.remove('hidden'); };
+
+// ================= 暫停 =================
+let paused = false;
+function setPause(p) {
+  if (p && state !== 'play') return;
+  paused = p;
+  $('pauseScreen').classList.toggle('hidden', !p);
+  if (p) drag = null;
+}
+$('pause').onclick = () => setPause(true);
+$('btnResume').onclick = () => setPause(false);
+$('btnPRetry').onclick = () => { setPause(false); startLevel(levelNo); };
+$('btnPMenu').onclick = () => { setPause(false); showMenu(); };
+document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') setPause(true); });
+
+// ================= 會移動的小坦克 =================
+function canShift(o, d) {
+  for (let i = 0; i < o.total; i++) {
+    if (!o.live[i]) continue;
+    const c = o.cells[i];
+    const ref = grid.get(K(c[0] + d, c[1], c[2]));
+    if (ref !== undefined && Math.floor(ref / 65536) !== o.id) return false;
+  }
+  return true;
+}
+function shiftObj(o, d) {
+  for (let i = 0; i < o.total; i++) if (o.live[i]) { const c = o.cells[i]; grid.delete(K(c[0], c[1], c[2])); }
+  for (let i = 0; i < o.total; i++) {
+    if (!o.live[i]) continue;
+    const c = o.cells[i];
+    c[0] += d;
+    grid.set(K(c[0], c[1], c[2]), o.id * 65536 + i);
+    tmpM.makeTranslation(c[0] * S + S / 2, c[1] * S + S / 2, c[2] * S + S / 2);
+    o.mesh.setMatrixAt(i, tmpM);
+  }
+  o.mesh.position.x -= d * S;      // 從舊位置滑過去
+  o.center.x += d * S;
+  o.dirty = true;
+}
+function updateMovers(dt) {
+  for (const o of enemies) {
+    const m = o.ai.mv;
+    if (!m) continue;
+    o.mesh.position.x *= Math.exp(-dt * 9);
+    if (o.ai.dead || state !== 'play') continue;
+    m.t -= dt;
+    if (m.t > 0) continue;
+    m.t = 0.4;
+    if (Math.abs(m.off + m.dir) > m.range || !canShift(o, m.dir)) { m.dir = -m.dir; m.t = 0.9; continue; }
+    shiftObj(o, m.dir);
+    m.off += m.dir;
+  }
+}
 $('btnShop2').onclick = () => openShop('result');
 $('btnShopBack').onclick = () => {
   $('shop').classList.add('hidden');
@@ -1291,10 +1481,11 @@ let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (paused) { renderer.render(scene, camera); return; }
 
   for (let i = timers.length - 1; i >= 0; i--) { timers[i].t -= dt; if (timers[i].t <= 0) { const f = timers[i].fn; timers.splice(i, 1); f(); } }
   for (let i = pendingTNT.length - 1; i >= 0; i--) { pendingTNT[i].t -= dt; if (pendingTNT[i].t <= 0) { const p = pendingTNT.splice(i, 1)[0]; detonateTNT(p.o); } }
-  if (chainTimer > 0) { chainTimer -= dt; if (chainTimer <= 0) { if (chain >= 2) toast(`TNT 連鎖 ×${chain}！`); chain = 0; } }
+  if (chainTimer > 0) { chainTimer -= dt; if (chainTimer <= 0) { if (chain >= 2) toast(`TNT 連鎖 ×${chain}！`); if (chain > stats.chainMax) { stats.chainMax = chain; checkAch(); } chain = 0; } }
 
   if (state === 'play') {
     reload -= dt;
@@ -1308,6 +1499,7 @@ function frame(now) {
   updateDebris(dt);
   updateSprites(dt);
   updateRecoil(dt);
+  updateMovers(dt);
   flash.intensity *= Math.exp(-dt * 9);
   water.material.opacity = Math.min(1, theme.waterOp - 0.02 + Math.sin(now / 700) * 0.04);
   for (const o of objects) if (o.dirty) { o.mesh.instanceMatrix.needsUpdate = true; o.dirty = false; }
