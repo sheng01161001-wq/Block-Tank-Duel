@@ -1,7 +1,7 @@
 // 積木坦克對決 —— 方塊坦克砲擊遊戲（原創）
 import * as THREE from 'three';
 
-const VERSION = 'v2.0';
+const VERSION = 'v3.0';
 const S = 0.5;                 // 一個方塊的邊長（世界單位）
 const G = 18;                  // 重力
 const WATER_Y = -0.7;          // 河面高度
@@ -225,7 +225,7 @@ function addObject(type, cells, opt = {}) {
     grid.set(K(c[0], c[1], c[2]), id * 65536 + i);
     if (c[1] < o.baseY) o.baseY = c[1];
     o.center.add(cellPos(c, tmpV));
-    if (c[4] === 'barrel') o.barrel.push(i);
+    if (c[4] && c[4].startsWith('barrel')) o.barrel.push(i);
   });
   if (n) o.center.divideScalar(n);
   if (!n) mesh.count = 0;
@@ -267,10 +267,12 @@ function collapse(o) {
 const PAL = {
   player: { main: '#3d7fd6', dark: '#2a5ea8', turret: '#4f94e8', track: '#30343a', wheel: '#727a84', barrel: '#3b424b', light: '#ffe07a' },
   enemy:  { main: '#e3832e', dark: '#a8521c', turret: '#f19a45', track: '#3a2e2a', wheel: '#7d6c62', barrel: '#4a3b33', light: '#fff1b0' },
+  scout:  { main: '#d9a93a', dark: '#9a7420', turret: '#e8bb4c', track: '#3a3226', wheel: '#7d725f', barrel: '#4a4030', light: '#fff1b0' },
+  twin:   { main: '#5d6670', dark: '#3d444c', turret: '#6e7882', track: '#24282d', wheel: '#7a828c', barrel: '#2a2e33', light: '#ff9a3a' },
   boss:   { main: '#6a43b0', dark: '#43287a', turret: '#7f58c8', track: '#2a2433', wheel: '#6c6478', barrel: '#2f2838', light: '#9cf3ff' },
 };
 // 坦克：砲口朝 -z；mirror=true 時朝 +z
-function tankCells(s, P, mirror) {
+function tankCells(s, P, mirror, twin = false) {
   const R = v => Math.max(1, Math.round(v * s));
   const hw = R(3), tw = R(3), hl = R(8), th = R(2), ox = hw + tw;
   const b = new B();
@@ -286,9 +288,40 @@ function tankCells(s, P, mirror) {
   b.box(-hw, hw, ty0, ty1, tz0, tz1, P.turret);
   b.box(-1, 1, ty1 + 1, ty1 + 1, tz0 + 2, Math.min(tz1, tz0 + 4), P.track);
   const bz1 = tz0 - R(9);
-  b.box(-1, 1, ty0 + 1, ty0 + 2, bz1, tz0 - 1, P.barrel, 'barrel');
-  b.box(-2, 2, ty0, ty0 + 3, bz1 - 2, bz1 - 1, P.barrel, 'barrel');
+  if (twin) {          // 雙砲管：左右各一支，各自可以被打斷
+    b.box(-3, -2, ty0 + 1, ty0 + 2, bz1, tz0 - 1, P.barrel, 'barrel');
+    b.box(-4, -1, ty0, ty0 + 3, bz1 - 2, bz1 - 1, P.barrel, 'barrel');
+    b.box(2, 3, ty0 + 1, ty0 + 2, bz1, tz0 - 1, P.barrel, 'barrel2');
+    b.box(1, 4, ty0, ty0 + 3, bz1 - 2, bz1 - 1, P.barrel, 'barrel2');
+    b.box(-hw, hw, ty0 + 1, ty0 + 1, tz1, tz1, P.light);
+  } else {
+    b.box(-1, 1, ty0 + 1, ty0 + 2, bz1, tz0 - 1, P.barrel, 'barrel');
+    b.box(-2, 2, ty0, ty0 + 3, bz1 - 2, bz1 - 1, P.barrel, 'barrel');
+  }
   b.set(-(hw - 1), th, -hl, P.light).set(hw - 1, th, -hl, P.light);
+  const list = b.list();
+  if (mirror) for (const c of list) c[2] = -c[2];
+  return list;
+}
+// 碉堡砲台：水泥底座＋圓頂砲塔＋長砲管（砲口朝 -z，mirror 時朝 +z）
+function fortressCells(mirror) {
+  const b = new B();
+  for (let y = 0; y <= 5; y++) {
+    const ins = y >= 4 ? y - 3 : 0;
+    for (let x = -9 + ins; x <= 9 - ins; x++) for (let z = -7 + ins; z <= 7 - ins; z++) {
+      const camo = hash2(x * 5 + 3, z * 7 + y) > 0.72;
+      b.set(x, y, z, camo ? '#8a8270' : (y % 2 ? '#c4bdae' : '#b3ac9e'));
+    }
+  }
+  for (const x0 of [-7, 4]) b.box(x0, x0 + 3, 3, 3, -7, -7, '#2a2622');                    // 射擊孔
+  b.box(-9, 9, 1, 1, -7, -7, '#d8a62a');                                                   // 警示條
+  const rs = [4, 4, 3, 2];
+  rs.forEach((r, k) => {
+    for (let x = -r; x <= r; x++) for (let z = -r; z <= r; z++) if (x * x + z * z <= r * r + 1) b.set(x, 6 + k, z + 1, k === 3 ? '#4a4f55' : '#5f666e');
+  });
+  b.box(-1, 1, 7, 8, -17, -4, '#2c3034', 'barrel');
+  b.box(-2, 2, 6, 9, -19, -18, '#2c3034', 'barrel');
+  b.box(3, 3, 9, 13, 2, 2, '#3a3a3a').set(3, 13, 1, '#e23b2b').set(3, 12, 1, '#e23b2b');       // 天線＋小旗
   const list = b.list();
   if (mirror) for (const c of list) c[2] = -c[2];
   return list;
@@ -409,7 +442,7 @@ const LEVELS = [
     { t: 'mine', x: -4, z: -22 }, { t: 'mine', x: 4, z: -22 },
     { t: 'tnt', x: 8, z: -34 }, { t: 'tnt', x: -8, z: -38 },
     { t: 'cactus', x: -13, z: -18 }, { t: 'cactus', x: 13, z: -38 }, { t: 'rock', x: 14, z: -6 } ] },
-  { name: '紫晶要塞', es: 1.35, ez: -40, boss: true, reload: 4.6, spread: 5, par: 9, things: [
+  { name: '雙砲要塞', foes: [{ k: 'twin', x: 0, z: -40, s: 1.35 }], boss: true, reload: 5.2, spread: 5, par: 9, things: [
     { t: 'sand', x: -4, z: -5, w: 4, team: 'player' }, { t: 'sand', x: 5, z: -5, w: 4, team: 'player' },
     { t: 'tower', x: -9, z: -30, h: 13 }, { t: 'tower', x: 9, z: -30, h: 13 },
     { t: 'wall', x: 0, z: -24, w: 6, h: 4 }, { t: 'wall', x: -5, z: -20, w: 3, h: 6 },
@@ -424,7 +457,7 @@ const LEVELS = [
     { t: 'mine', x: -6, z: -18 }, { t: 'mine', x: -2, z: -18 }, { t: 'mine', x: 2, z: -18 }, { t: 'mine', x: 6, z: -18 },
     { t: 'cactus', x: -12, z: -20 }, { t: 'cactus', x: 13, z: -20 }, { t: 'cactus', x: -14, z: -40 }, { t: 'cactus', x: 12, z: 2 }, { t: 'cactus', x: -13, z: -2 },
     { t: 'rock', x: 14, z: -8 } ] },
-  { name: '火山頭目', theme: 'lava', es: 1.4, ez: -41, boss: true, reload: 4.3, spread: 5, par: 9, things: [
+  { name: '火山碉堡', theme: 'lava', foes: [{ k: 'fortress', x: 0, z: -42 }], boss: true, reload: 4.6, spread: 5, par: 7, things: [
     { t: 'sand', x: -4, z: -5, w: 4, team: 'player' }, { t: 'sand', x: 5, z: -5, w: 4, team: 'player' },
     { t: 'wall', x: -6, z: -22, w: 4, h: 5 }, { t: 'wall', x: 6, z: -24, w: 4, h: 5 },
     { t: 'tower', x: -11, z: -31, h: 14 }, { t: 'tower', x: 11, z: -31, h: 14 },
@@ -432,31 +465,64 @@ const LEVELS = [
     { t: 'mine', x: -4, z: -18 }, { t: 'mine', x: 0, z: -18 }, { t: 'mine', x: 4, z: -18 },
     { t: 'cactus', x: -14, z: -24 }, { t: 'cactus', x: 13, z: -36 }, { t: 'cactus', x: -13, z: 2 }, { t: 'cactus', x: 14, z: -4 },
     { t: 'rock', x: -14, z: -8, r: 3 } ] },
+  { name: '雙虎夾擊', foes: [{ k: 'tank', x: -6.5, z: -35, s: 1 }, { k: 'tank', x: 6.5, z: -37, s: 1 }], reload: 6.2, spread: 6.5, par: 10, things: [
+    { t: 'sand', x: 0, z: -5, w: 6, team: 'player' },
+    { t: 'wall', x: -6, z: -22, w: 3, h: 6 }, { t: 'wall', x: 6, z: -21, w: 3, h: 6 },
+    { t: 'tnt', x: 0, z: -35 }, { t: 'tnt', x: -12.5, z: -40 }, { t: 'tnt', x: 12.5, z: -32 },
+    { t: 'mine', x: -3, z: -18 }, { t: 'mine', x: 3, z: -18 },
+    { t: 'cactus', x: -14, z: -26 }, { t: 'cactus', x: 14, z: -44 }, { t: 'cactus', x: 13, z: 2 }, { t: 'rock', x: -14, z: -6 } ] },
+  { name: '雪地偵察隊', theme: 'snow', foes: [{ k: 'scout', x: -8, z: -32 }, { k: 'scout', x: 0, z: -36 }, { k: 'scout', x: 8, z: -32 }], reload: 5.6, spread: 6, par: 9, things: [
+    { t: 'sand', x: 0, z: -5, w: 6, team: 'player' },
+    { t: 'wall', x: -4, z: -22, w: 3, h: 5 }, { t: 'wall', x: 4, z: -22, w: 3, h: 5 },
+    { t: 'tnt', x: -4, z: -30 }, { t: 'tnt', x: 4, z: -30 }, { t: 'tnt', x: 12, z: -38 },
+    { t: 'tower', x: -13, z: -30, h: 11 },
+    { t: 'cactus', x: -12, z: -18 }, { t: 'cactus', x: 13, z: -22 }, { t: 'cactus', x: -14, z: -42 }, { t: 'cactus', x: 12, z: 2 }, { t: 'rock', x: -14, z: -4 } ] },
 ];
 const THEME_CYCLE = ['desert', 'snow', 'lava'];
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function getLevel(n) {
   if (n <= LEVELS.length) return LEVELS[n - 1];
-  const r = mulberry(n * 977), k = n - LEVELS.length;
+  return genLevel(mulberry(n * 977), n, n - LEVELS.length, THEME_CYCLE[n % 3], null);
+}
+// 每日挑戰：用今天的日期當亂數種子，大家同一天玩到同一關
+const DAILY_BONUS = 150;
+function todayKey() { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+function dailyLevel() {
+  let seed = 7;
+  for (const ch of todayKey()) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) | 0;
+  seed = Math.abs(seed);
+  const th = THEME_CYCLE[seed % 3];
+  return genLevel(mulberry(seed), 11 + (seed % 3), 6, th, '每日挑戰・' + THEMES[th].name);
+}
+// 自動產生關卡（無盡關、每日挑戰共用）
+function genLevel(r, n, k, th, title) {
   const R = (a, b) => a + r() * (b - a);
   const boss = n % 5 === 0;
-  const es = boss ? 1.35 : Math.min(1.25, 1 + k * 0.03);
-  const ez = boss ? -40 : -35;
+  let foes, multi = false;
+  if (boss) {
+    const bk = ['twin', 'fortress', 'boss'][Math.floor(n / 5) % 3];
+    foes = [{ k: bk, x: 0, z: bk === 'fortress' ? -42 : -40, s: 1.35 }];
+  } else {
+    const m = r();
+    if (m < 0.3) { foes = [{ k: 'tank', x: -6.5, z: -35, s: 1 }, { k: 'tank', x: 6.5, z: -37, s: 1 }]; multi = true; }
+    else if (m < 0.5) { foes = [{ k: 'scout', x: -8, z: -32 }, { k: 'scout', x: 0, z: -36 }, { k: 'scout', x: 8, z: -32 }]; multi = true; }
+    else foes = [{ k: 'tank', x: 0, z: -35, s: Math.min(1.25, 1 + k * 0.03) }];
+  }
   const things = [{ t: 'sand', x: R(-3, 3), z: -5, w: 5, team: 'player' }];
   const nw = 2 + Math.floor(r() * 3);
   for (let i = 0; i < nw; i++) {
     const kind = r();
-    things.push(kind < 0.4 ? { t: 'wall', x: R(-10, 10), z: R(-27, -19), w: 2 + Math.floor(r() * 4), h: 4 + Math.floor(r() * 4) }
-      : kind < 0.7 ? { t: 'sand', x: R(-9, 9), z: R(-26, -19), w: 3 + Math.floor(r() * 4) }
-      : { t: 'tower', x: r() < 0.5 ? R(-11, -7) : R(7, 11), z: R(-32, -24), h: 10 + Math.floor(r() * 5) });
+    things.push(kind < 0.4 ? { t: 'wall', x: R(-10, 10), z: R(-26, -19), w: 2 + Math.floor(r() * 4), h: 4 + Math.floor(r() * 4) }
+      : kind < 0.7 ? { t: 'sand', x: R(-9, 9), z: R(-25, -19), w: 3 + Math.floor(r() * 4) }
+      : { t: 'tower', x: (r() < 0.5 ? -1 : 1) * (multi ? R(12, 14) : R(7, 11)), z: R(-32, -24), h: 10 + Math.floor(r() * 5) });
   }
   const nt = 2 + Math.floor(r() * 3);
-  for (let i = 0; i < nt; i++) things.push({ t: 'tnt', x: (r() < 0.5 ? -1 : 1) * R(6, 11), z: R(ez - 6, ez + 4) });
+  for (let i = 0; i < nt; i++) things.push({ t: 'tnt', x: (r() < 0.5 ? -1 : 1) * (multi ? R(11.5, 13) : R(6, 11)), z: R(-44, -30) });
   const nm = Math.floor(r() * 6);
   for (let i = 0; i < nm; i++) things.push({ t: 'mine', x: -7.5 + i * 3 + R(-0.4, 0.4), z: R(-18, -17) });
-  for (let i = 0; i < 4; i++) { let z = R(-44, 2); if (z > RIVER[0] - 3 && z < RIVER[1] + 3) z = RIVER[1] + 4; things.push({ t: r() < 0.6 ? 'cactus' : 'rock', x: (r() < 0.5 ? -1 : 1) * R(11, 15), z }); }
-  const th = THEME_CYCLE[n % 3];
-  return { name: (boss ? '頭目關・' : '無盡戰場・') + THEMES[th].name, theme: th, es, ez, boss, reload: Math.max(3.2, 4.8 - k * 0.12), spread: Math.max(3, 5 - k * 0.15), par: 8, things };
+  for (let i = 0; i < 4; i++) { let z = R(-44, 2); if (z > RIVER[0] - 3 && z < RIVER[1] + 3) z = RIVER[1] + 4; things.push({ t: r() < 0.6 ? 'cactus' : 'rock', x: (r() < 0.5 ? -1 : 1) * R(14, 16), z }); }
+  return { name: title || (boss ? '頭目關・' : '無盡戰場・') + THEMES[th].name, theme: th, foes, boss,
+    reload: Math.max(3.2, 4.8 - k * 0.12) * (multi ? 1.3 : 1), spread: Math.max(3, 5 - k * 0.15), par: multi || boss ? 10 : 8, things };
 }
 
 // ================= 碎塊（飛散的方塊） =================
@@ -597,10 +663,10 @@ const buzz = ms => { try { if (navigator.vibrate && (!navigator.userActivation |
 
 // ================= 遊戲狀態 =================
 let state = 'menu';             // menu / play / ending / result
-let levelNo = 1, L = null, player = null, enemy = null;
+let levelNo = 1, L = null, player = null, enemies = [];
 let shells = [], timers = [], pendingTNT = [];
-let shots = 0, enemyShots = 0, enemyTimer = 0, reload = 0, chain = 0, chainTimer = 0;
-let barrelToast = false, shake = 0, hintShown = true;
+let shots = 0, reload = 0, chain = 0, chainTimer = 0;
+let shake = 0, hintShown = true;
 let unlocked = Math.max(1, parseInt(localStorage.getItem('blocktank.unlocked') || '1', 10) || 1);
 let stars = {}; try { stars = JSON.parse(localStorage.getItem('blocktank.stars') || '{}') || {}; } catch (e) { stars = {}; }
 
@@ -646,16 +712,21 @@ function clearLevel() {
 }
 function buildLevel(n) {
   clearLevel();
-  levelNo = n; L = getLevel(n);
+  levelNo = n; L = n === 0 ? dailyLevel() : getLevel(n);
   setTheme(L.theme || 'desert');
   player = addObject('tank', place(tankCells(1, PAL.player, false), 0, 4), { team: 'player' });
-  enemy = addObject('tank', place(tankCells(L.es, L.boss ? PAL.boss : PAL.enemy, true), 0, L.ez), { team: 'enemy' });
+  const foes = L.foes || [{ k: L.boss ? 'boss' : 'tank', x: 0, z: L.ez, s: L.es }];
+  enemies = foes.map((f, i) => {
+    const o = addObject('tank', place(ENEMY_KIND[f.k].cells(f.s || 1), f.x, f.z), { team: 'enemy' });
+    o.ai = { kind: f.k, timer: 5 + i * 1.7, shots: 0, dead: false, toast: false, win: ENEMY_KIND[f.k].win || WIN_RATIO };
+    return o;
+  });
   for (const d of L.things) buildThing(d);
-  shots = 0; enemyShots = 0; enemyTimer = 5; reload = 0; chain = 0; barrelToast = false;
+  shots = 0; reload = 0; chain = 0;
   weapon = 'normal';
   for (const k of Object.keys(ammo)) ammo[k] = save[k];
   camMode = 'base'; camPos.copy(CAM_BASE.pos); camLook.copy(CAM_BASE.look);
-  $('lv').textContent = `第 ${n} 關`;
+  $('lv').textContent = n === 0 ? '每日挑戰' : `第 ${n} 關`;
   updateHUD();
 }
 function startLevel(n) {
@@ -668,10 +739,12 @@ function startLevel(n) {
   $('shop').classList.add('hidden');
   renderWeapons();
   resetReticle();
-  toast(`第 ${n} 關・${L.name}`);
+  toast(n === 0 ? L.name : `第 ${n} 關・${L.name}`);
 }
 function updateHUD() {
-  const e = enemy ? clamp((enemy.alive / enemy.total - WIN_RATIO) / (1 - WIN_RATIO), 0, 1) : 1;
+  let e = 0;
+  for (const o of enemies) if (!o.ai.dead) e += clamp((o.alive / o.total - o.ai.win) / (1 - o.ai.win), 0, 1);
+  e = enemies.length ? e / enemies.length : 1;
   const p = player ? clamp((player.alive / player.total - LOSE_RATIO) / (1 - LOSE_RATIO), 0, 1) : 1;
   $('ehp').style.width = (e * 100).toFixed(1) + '%';
   $('php').style.width = (p * 100).toFixed(1) + '%';
@@ -738,10 +811,16 @@ function megaBlast(o) {
 }
 function checkEnd() {
   if (state !== 'play') return;
-  if (enemy.alive / enemy.total < WIN_RATIO) {
+  for (const o of enemies) {
+    if (o.ai.dead || o.alive / o.total >= o.ai.win) continue;
+    o.ai.dead = true;
+    after(0.3, () => megaBlast(o));
+    const left = enemies.filter(x => !x.ai.dead).length;
+    if (left) toast(`打爆一台！還剩 ${left} 台`);
+  }
+  if (enemies.every(o => o.ai.dead)) {
     state = 'ending';
     $('weapons').classList.add('hidden');
-    after(0.3, () => megaBlast(enemy));
     after(2.1, () => showResult(true));
   } else if (player.alive / player.total < LOSE_RATIO) {
     state = 'ending';
@@ -763,13 +842,22 @@ function showResult(win) {
   if (win) {
     const n = shots <= L.par ? 3 : shots <= L.par + 3 ? 2 : 1;
     [...st.children].forEach((s, i) => { s.classList.toggle('on', i < n); s.style.animation = 'none'; void s.offsetWidth; s.style.animation = ''; });
-    stars[levelNo] = Math.max(stars[levelNo] || 0, n);
-    unlocked = Math.max(unlocked, levelNo + 1);
-    localStorage.setItem('blocktank.unlocked', unlocked);
-    localStorage.setItem('blocktank.stars', JSON.stringify(stars));
-    const coins = (30 + n * 15 + levelNo * 5) * (L.boss ? 2 : 1);
+    let coins, extra = '';
+    if (levelNo === 0) {               // 每日挑戰：每天第一次打贏多拿獎勵
+      coins = 40 + n * 15;
+      if (localStorage.getItem('blocktank.daily') !== todayKey()) {
+        coins += DAILY_BONUS; localStorage.setItem('blocktank.daily', todayKey());
+        extra = `（含每日獎勵 ${DAILY_BONUS}）`;
+      } else extra = '（今天的每日獎勵已經領過）';
+    } else {
+      stars[levelNo] = Math.max(stars[levelNo] || 0, n);
+      unlocked = Math.max(unlocked, levelNo + 1);
+      localStorage.setItem('blocktank.unlocked', unlocked);
+      localStorage.setItem('blocktank.stars', JSON.stringify(stars));
+      coins = (30 + n * 15 + levelNo * 5) * (L.boss ? 2 : 1);
+    }
     save.coins += coins; persist();
-    $('resInfo').innerHTML = `用了 ${shots} 發砲彈${n === 3 ? '，完美！' : `（${L.par} 發內打完可拿 3 星）`}<br><span class="gain">+${coins} 金幣</span>`;
+    $('resInfo').innerHTML = `用了 ${shots} 發砲彈${n === 3 ? '，完美！' : `（${L.par} 發內打完可拿 3 星）`}<br><span class="gain">+${coins} 金幣</span>${extra}`;
     sfx.win();
   } else {
     const coins = 10 + levelNo * 2;
@@ -778,7 +866,7 @@ function showResult(win) {
     sfx.lose();
   }
   $('weapons').classList.add('hidden');
-  $('btnNext').classList.toggle('hidden', !win);
+  $('btnNext').classList.toggle('hidden', !win || levelNo === 0);
   $('result').classList.remove('hidden');
 }
 
@@ -795,24 +883,32 @@ const SHELL_KIND = {
   rocket: { r: () => 4.0 * powerMul(), pw: 1.9, mat: shellMatR, size: 1.5 },
   pierce: { r: () => 2.0 * powerMul(), pw: 1.05, mat: shellMatX, size: 1.1 },
   enemy: { r: () => ENEMY_RADIUS * (1 - 0.08 * save.armor), pw: 0.85, mat: shellMatE, size: 1 },
+  heavy: { r: () => ENEMY_RADIUS * 1.45 * (1 - 0.08 * save.armor), pw: 1.1, mat: shellMatE, size: 1.6 },
 };
 function launchVel(p0, T, flat = 1) {
   const dx = T.x - p0.x, dz = T.z - p0.z;
   const t = (0.75 + Math.hypot(dx, dz) * 0.032) * flat;
   return new V3(dx / t, (T.y - p0.y) / t + 0.5 * G * t, dz / t);
 }
-function muzzle(o, dir) {
+function muzzle(o, dir, tag = 'barrel') {
   let best = -1, bz = 0;
   for (const i of o.barrel) {
-    if (!o.live[i]) continue;
+    if (!o.live[i] || o.cells[i][4] !== tag) continue;
     const z = o.cells[i][2] * dir;
     if (best < 0 || z > bz) { best = i; bz = z; }
   }
   if (best < 0) return null;
   let sx = 0, sy = 0, n = 0;
-  for (const i of o.barrel) if (o.live[i] && o.cells[i][2] * dir === bz) { sx += o.cells[i][0]; sy += o.cells[i][1]; n++; }
+  for (const i of o.barrel) if (o.live[i] && o.cells[i][4] === tag && o.cells[i][2] * dir === bz) { sx += o.cells[i][0]; sy += o.cells[i][1]; n++; }
   return new V3((sx / n) * S + S / 2, (sy / n) * S + S / 2, o.cells[best][2] * S + S / 2 + dir * S);
 }
+const ENEMY_KIND = {
+  tank: { cells: s => tankCells(s, PAL.enemy, true), spread: 0, shell: 'enemy', reload: 1 },
+  scout: { cells: () => tankCells(0.75, PAL.scout, true), spread: 1.5, shell: 'enemy', reload: 1.35 },
+  boss: { cells: s => tankCells(s, PAL.boss, true), spread: 0, shell: 'enemy', reload: 1 },
+  twin: { cells: s => tankCells(s, PAL.twin, true, true), spread: 0.5, shell: 'enemy', reload: 1.15, twin: true },
+  fortress: { cells: () => fortressCells(true), spread: 0, shell: 'heavy', reload: 1.3, win: 0.45 },   // 碉堡要打掉 55% 才算毀
+};
 function spawnShell(p0, v, owner, kind = owner === 'player' ? 'normal' : 'enemy') {
   const K0 = SHELL_KIND[kind];
   const m = new THREE.Mesh(shellGeo, K0.mat);
@@ -910,19 +1006,28 @@ function playerFire() {
   camMode = 'follow';
   if (hintShown) { hintShown = false; $('hint').style.opacity = 0; }
 }
-function enemyFire() {
-  const p0 = muzzle(enemy, 1);
-  if (!p0) {
-    if (!barrelToast) { barrelToast = true; toast('敵人砲管斷了，不能開砲！'); }
-    return;
-  }
-  const sp = Math.max(1.2, L.spread - enemyShots * 1.6);
-  const T = player.center.clone();
-  T.y = 1.2; T.x += rand(-sp, sp); T.z += rand(-sp, sp) * 0.6;
-  enemyShots++;
-  spawnShell(p0, launchVel(p0, T), 'enemy', 'enemy');
-  sfx.fire(0.6);
-  recoil(enemy, -1);
+function enemyFire(o) {
+  const EK = ENEMY_KIND[o.ai.kind];
+  const tags = EK.twin ? ['barrel', 'barrel2'] : ['barrel'];
+  let fired = false;
+  tags.forEach((tag, j) => {
+    if (!muzzle(o, 1, tag)) return;
+    fired = true;
+    const shoot = () => {
+      if (state !== 'play' || o.ai.dead) return;
+      const p0 = muzzle(o, 1, tag);
+      if (!p0) return;
+      const sp = Math.max(1.2, L.spread + EK.spread - o.ai.shots * 1.6);
+      const T = player.center.clone();
+      T.y = 1.2; T.x += rand(-sp, sp); T.z += rand(-sp, sp) * 0.6;
+      spawnShell(p0, launchVel(p0, T), 'enemy', EK.shell);
+      sfx.fire(EK.shell === 'heavy' ? 0.9 : 0.6);
+      recoil(o, -1);
+    };
+    if (j === 0) shoot(); else after(0.35, shoot);
+  });
+  o.ai.shots++;
+  if (!fired && !o.ai.toast) { o.ai.toast = true; toast(enemies.length > 1 ? '有一台敵人砲管斷了！' : '敵人砲管斷了，不能開砲！'); }
 }
 const recoils = [];
 function recoil(o, dir) { recoils.push({ o, t: 0, dir }); }
@@ -980,7 +1085,9 @@ ring.rotation.x = -Math.PI / 2; ring.position.y = 0.08;
 marker.add(cone, ring); marker.visible = false; scene.add(marker);
 
 function resetReticle() {
-  const v = enemy.center.clone().project(camera);
+  let tgt = enemies[0];
+  for (const o of enemies) if (Math.abs(o.center.x) < Math.abs(tgt.center.x)) tgt = o;
+  const v = tgt.center.clone().project(camera);
   rx = (v.x * 0.5 + 0.5) * W + 28; ry = (-v.y * 0.5 + 0.5) * H + 10;
   clampReticle();
 }
@@ -1054,6 +1161,7 @@ function renderMenu() {
   $('btnPlay').textContent = `開始 第 ${cur} 關`;
   const box = $('levels'); box.innerHTML = '';
   $('menuCoins').textContent = save.coins;
+  $('btnDaily').innerHTML = localStorage.getItem('blocktank.daily') === todayKey() ? '📅 每日挑戰 ✔' : `📅 每日挑戰 <small>+${DAILY_BONUS}</small>`;
   const maxShow = Math.max(6, Math.min(cur + 2, 30));
   for (let i = 1; i <= maxShow; i++) {
     const b = document.createElement('button');
@@ -1076,6 +1184,29 @@ $('btnPlay').onclick = () => startLevel(Math.min(unlocked, 99));
 $('btnNext').onclick = () => startLevel(levelNo + 1);
 $('btnRetry').onclick = () => startLevel(levelNo);
 $('btnMenu').onclick = showMenu;
+$('btnDaily').onclick = () => startLevel(0);
+
+// ================= 畫質 =================
+const QUALITY = { high: { pr: 2, shadow: 2048, label: '高' }, mid: { pr: 1.5, shadow: 1024, label: '中' }, low: { pr: 1, shadow: 0, label: '低' } };
+const QORDER = ['high', 'mid', 'low'];
+let quality = localStorage.getItem('blocktank.quality');
+if (!QUALITY[quality]) quality = window.matchMedia && matchMedia('(pointer: coarse)').matches ? 'mid' : 'high';
+function applyQuality() {
+  const q = QUALITY[quality];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pr));
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  sun.castShadow = q.shadow > 0;
+  if (q.shadow && sun.shadow.mapSize.x !== q.shadow) {
+    sun.shadow.mapSize.set(q.shadow, q.shadow);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  $('btnQuality').textContent = `畫質：${q.label}`;
+}
+$('btnQuality').onclick = () => {
+  quality = QORDER[(QORDER.indexOf(quality) + 1) % QORDER.length];
+  localStorage.setItem('blocktank.quality', quality);
+  applyQuality();
+};
 
 // ================= 兵工廠（商店） =================
 let shopFrom = 'menu';
@@ -1154,6 +1285,7 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
+applyQuality();
 
 let last = performance.now();
 function frame(now) {
@@ -1166,8 +1298,11 @@ function frame(now) {
 
   if (state === 'play') {
     reload -= dt;
-    enemyTimer -= dt;
-    if (enemyTimer <= 0 && !noEnemy) { enemyTimer = L.reload * rand(0.85, 1.15); enemyFire(); }
+    if (!noEnemy) for (const o of enemies) {
+      if (o.ai.dead) continue;
+      o.ai.timer -= dt;
+      if (o.ai.timer <= 0) { o.ai.timer = L.reload * ENEMY_KIND[o.ai.kind].reload * rand(0.85, 1.15); enemyFire(o); }
+    }
   }
   updateShells(dt);
   updateDebris(dt);
@@ -1190,4 +1325,4 @@ requestAnimationFrame(frame);
 
 // 給測試用
 let noEnemy = false;
-window.__game = { set noEnemy(v) { noEnemy = v; }, get state() { return state; }, get enemy() { return enemy; }, get player() { return player; }, get shells() { return shells; }, startLevel, explode, playerFire, setAim(x, y) { rx = x; ry = y; } };
+window.__game = { set noEnemy(v) { noEnemy = v; }, get state() { return state; }, get enemy() { return enemies.find(o => !o.ai.dead) || enemies[0]; }, get enemies() { return enemies; }, get player() { return player; }, get shells() { return shells; }, startLevel, explode, playerFire, setAim(x, y) { rx = x; ry = y; }, aimAt(o) { const v = o.center.clone().project(camera); rx = (v.x * 0.5 + 0.5) * W; ry = (-v.y * 0.5 + 0.5) * H; } };

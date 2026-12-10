@@ -50,6 +50,9 @@
   .btn:active{transform:translateY(4px)}
   .btn.big{font-size:26px;padding:16px 44px;background:linear-gradient(#86e65e,#3dad2e);box-shadow:0 7px 0 #24701b,0 12px 20px rgba(0,0,0,.35)}
   .btn.sub{font-size:17px;padding:10px 26px;background:linear-gradient(#ffb25c,#e2701f);box-shadow:0 5px 0 #96440f}
+  .btn.sub small{font-size:13px;color:#fff3b0}
+  .btn.gray{background:linear-gradient(#8a7c70,#5e5248);box-shadow:0 5px 0 #3a312a}
+  #menu{gap:12px}
   .levels{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:340px}
   .levels button{pointer-events:auto;width:46px;height:46px;border-radius:12px;border:0;font-size:18px;font-weight:900;font-family:inherit;color:#fff;background:#e2701f;box-shadow:0 4px 0 #96440f;cursor:pointer;position:relative}
   .levels button.cur{background:#3dad2e;box-shadow:0 4px 0 #24701b}
@@ -126,8 +129,12 @@
   <div class="coins"><i class="coin"></i> <b id="menuCoins">0</b></div>
   <button id="btnPlay" class="btn big">開始 第 1 關</button>
   <button id="btnShop" class="btn shop">🔧 兵工廠</button>
+  <div class="btnrow">
+    <button id="btnDaily" class="btn sub">📅 每日挑戰</button>
+    <button id="btnQuality" class="btn sub gray">畫質：中</button>
+  </div>
   <div id="levels" class="levels"></div>
-  <div class="how">拖曳移動準心・放開就開砲<br>把敵方坦克打掉一半就贏，TNT 會連鎖爆炸！<br>打斷敵人的砲管，它就不能開砲了<br>過關拿金幣，去兵工廠買火箭彈、散彈！</div>
+  <div class="how">拖曳移動準心・放開就開砲<br>把敵方坦克打掉一半就贏，TNT 會連鎖爆炸！<br>打斷敵人的砲管，它就不能開砲了<br>過關拿金幣，去兵工廠買火箭彈、散彈！<br>每天一關每日挑戰，打贏多拿獎勵</div>
 </div>
 
 <div id="result" class="screen hidden">
@@ -149,6 +156,6 @@
 <div id="weapons" class="hidden"></div>
 <div id="ver"></div>
 
-<script type="module" src="game.js?v=2.0"></script>
+<script type="module" src="game.js?v=3.0"></script>
 </body>
 </html>
